@@ -1,5 +1,18 @@
 # @mirage-cli/openrouter-cli
 
+## 0.4.0
+
+### Minor Changes
+
+- Add `embeddings models` and `embeddings create` (sync, billable) with
+  `--input`, `--input-file`, `--request`, `--dimensions`, `--encoding-format`,
+  `--input-type`, `--provider`, and `--output` receipt mode.
+- Add the async Batch API as `batch` (alias `batches`): `create`, `list`,
+  `status`, `wait`, `results`, `delete`. `batch create --input-file` builds an
+  embeddings batch with `custom_id` `line-<n>`; `batch results --all --output`
+  pages every row into a JSONL file, streamed to local disk.
+- `embeddings create` reports cost to the Mirage runner; batch commands do not,
+  since a batch's cost is only known once it finishes.
 ## 0.3.0
 
 ### Minor Changes

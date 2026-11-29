@@ -1,6 +1,6 @@
 {
   "name": "@mirage-cli/openrouter",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "OpenRouter chat and image CLI as an importable Mirage and Cloudflare Worker command via @mirage-cli/core.",
   "type": "module",
   "main": "./dist/index.js",

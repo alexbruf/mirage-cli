@@ -2,7 +2,7 @@
 
 import { reportCost } from "@mirage-cli/core";
 
-export type QueryValue = string | number | boolean | undefined;
+export type QueryValue = string | number | boolean | string[] | undefined;
 export type Query = Record<string, QueryValue>;
 export type JsonRecord = Record<string, unknown>;
 
@@ -153,6 +153,94 @@ export interface DecisionsResponse extends JsonRecord {
   usage?: JsonRecord;
 }
 
+export type EmbeddingInput = string | string[] | string[][] | number[] | number[][] | JsonRecord[];
+
+export interface EmbeddingRequest extends JsonRecord {
+  model: string;
+  input: EmbeddingInput;
+  dimensions?: number;
+  encoding_format?: "float" | "base64";
+  input_type?: string;
+  user?: string;
+  provider?: JsonRecord;
+}
+
+export interface EmbeddingItem extends JsonRecord {
+  object?: string;
+  index?: number;
+  document_index?: number;
+  embedding: number[] | string;
+}
+
+export interface EmbeddingResponse extends JsonRecord {
+  object?: string;
+  model?: string;
+  id?: string;
+  data: EmbeddingItem[];
+  usage?: Record<string, unknown>;
+}
+
+export const BATCH_ENDPOINTS = [
+  "/v1/embeddings",
+  "/v1/chat/completions",
+  "/v1/responses",
+  "/v1/messages",
+] as const;
+export type BatchEndpoint = (typeof BATCH_ENDPOINTS)[number];
+
+export const FINAL_BATCH_STATUSES = ["completed", "failed", "expired", "cancelled"] as const;
+
+export interface BatchRequestItem extends JsonRecord {
+  custom_id: string;
+  body: JsonRecord;
+}
+
+export interface BatchCreateRequest {
+  endpoint: BatchEndpoint;
+  model: string;
+  provider?: { only?: string[]; allow_fallbacks?: boolean };
+  completion_window?: "24h";
+  callback_url?: string;
+  requests: BatchRequestItem[];
+}
+
+export interface BatchResult extends JsonRecord {
+  id?: string;
+  custom_id: string;
+  response: { status_code?: number; request_id?: string; body?: JsonRecord } | null;
+  error: JsonRecord | null;
+}
+
+export interface Batch extends JsonRecord {
+  id: string;
+  object?: string;
+  endpoint?: string;
+  model?: string;
+  status: string;
+  created_at?: number;
+  finalized_at?: number | null;
+  expires_at?: number;
+  provider?: string;
+  request_counts?: { total?: number; completed?: number; failed?: number };
+  usage?: Record<string, unknown> | null;
+  results?: BatchResult[] | null;
+  error?: { message?: string } | null;
+}
+
+export interface BatchList extends JsonRecord {
+  object?: string;
+  data: Batch[];
+  first_id?: string | null;
+  last_id?: string | null;
+  has_more?: boolean;
+}
+
+export interface BatchResultsPage extends JsonRecord {
+  data: BatchResult[];
+  has_more?: boolean;
+  next_cursor?: string | null;
+}
+
 export interface ClientOptions {
   apiKey: string;
   baseUrl?: string;
@@ -247,6 +335,46 @@ export class OpenRouterClient {
     return this.get("/generation", { id });
   }
 
+  embeddingModels(): Promise<{ data?: unknown[] } & JsonRecord> {
+    return this.get("/embeddings/models");
+  }
+
+  /** Billable. Not retried. */
+  createEmbeddings(request: EmbeddingRequest): Promise<EmbeddingResponse> {
+    return this.requestJson("POST", "/embeddings", undefined, request);
+  }
+
+  /**
+   * Billable once processed. Not retried. Keys are written in a fixed order
+   * with `requests` last: OpenRouter streams the body and rejects a batch whose
+   * `requests` array precedes the metadata fields.
+   */
+  createBatch(request: BatchCreateRequest): Promise<Batch> {
+    const body: JsonRecord = { endpoint: request.endpoint, model: request.model };
+    if (request.provider) body.provider = request.provider;
+    if (request.completion_window) body.completion_window = request.completion_window;
+    if (request.callback_url) body.callback_url = request.callback_url;
+    body.requests = request.requests;
+    // No cost report: usage is null at submit and only known once the batch finishes.
+    return this.requestJson("POST", "/batches", undefined, body, this.baseUrl, false);
+  }
+
+  listBatches(query: Query = {}): Promise<BatchList> {
+    return this.get("/batches", query);
+  }
+
+  batch(id: string): Promise<Batch> {
+    return this.get(`/batches/${encodeURIComponent(requiredId(id))}`);
+  }
+
+  batchResults(id: string, query: { limit?: number; cursor?: string } = {}): Promise<BatchResultsPage> {
+    return this.get(`/batches/${encodeURIComponent(requiredId(id))}/results`, query);
+  }
+
+  deleteBatch(id: string): Promise<JsonRecord> {
+    return this.requestJson("DELETE", `/batches/${encodeURIComponent(requiredId(id))}`, undefined, undefined, this.baseUrl, false);
+  }
+
   chat(request: ChatRequest): Promise<ChatResponse> {
     return this.requestJson("POST", "/chat/completions", undefined, {
       ...request,
@@ -322,13 +450,20 @@ export class OpenRouterClient {
   }
 
   private async requestJson<T extends JsonRecord>(
-    method: "POST",
+    method: "POST" | "DELETE",
     path: string,
     query: Query | undefined,
-    body: JsonRecord,
+    body?: JsonRecord,
     baseUrl: string = this.baseUrl,
+    reportUsage = true,
   ): Promise<T> {
     const response = await this.fetchResponse(method, path, query, body, baseUrl);
+    if (!reportUsage) {
+      if (!response.ok) throw await errorFromResponse(response);
+      const json = (await response.json()) as T & ErrorPayload;
+      if (json.error) throw errorFromPayload(json, response.status);
+      return json;
+    }
     if (!response.ok) {
       // A rejected call is normally not billed, but record that it happened
       // with no amount rather than nothing: "attempted, cost unknown" and
@@ -347,7 +482,7 @@ export class OpenRouterClient {
   }
 
   private fetchResponse(
-    method: "GET" | "POST",
+    method: "GET" | "POST" | "DELETE",
     path: string,
     query: Query = {},
     body?: JsonRecord,
@@ -355,7 +490,8 @@ export class OpenRouterClient {
   ): Promise<Response> {
     const url = new URL(`${baseUrl}${path.startsWith("/") ? path : `/${path}`}`);
     for (const [key, value] of Object.entries(query)) {
-      if (value !== undefined) url.searchParams.set(key, String(value));
+      if (Array.isArray(value)) for (const item of value) url.searchParams.append(key, item);
+      else if (value !== undefined) url.searchParams.set(key, String(value));
     }
     return this.fetchFn(url, {
       method,
@@ -404,6 +540,11 @@ function reportOpenRouterUsage(
     completionTokens: finiteNumber(usage?.completion_tokens) ?? finiteNumber(usage?.output_tokens),
     statusCode,
   });
+}
+
+function requiredId(id: string): string {
+  if (!id || id.trim() === "") throw new ApiError(400, "A batch id is required");
+  return id;
 }
 
 async function errorFromResponse(response: Response): Promise<ApiError> {

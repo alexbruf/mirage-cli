@@ -1,8 +1,8 @@
 # @mirage-cli/openrouter-cli
 
 Fetch-only OpenRouter CLI for model and image discovery, API-key quota
-inspection, generation cost metadata, chat completions, typed decisions, and
-image generation.
+inspection, generation cost metadata, chat completions, typed decisions, image
+generation, embeddings, and the async Batch API.
 It exposes a pure
 `buildProgram()` for in-process hosts and a standalone `openrouter` binary.
 
@@ -118,6 +118,80 @@ output, choose `openai/gpt-image-2`. Model capabilities and pricing change, so
 inspect `images endpoints <model>` before relying on a quality, resolution,
 background, reference-image, or provider-specific option.
 
+## Embeddings
+
+```sh
+openrouter embeddings models -f table
+openrouter embeddings create --model openai/text-embedding-3-small --input 'hello' --input 'world'
+openrouter embeddings create --model openai/text-embedding-3-small \
+  --input-file ./texts.txt --dimensions 512 --output ./embeddings.json
+openrouter embeddings create --request ./embedding-request.json
+```
+
+`embeddings create` is billable and synchronous. `--input` is repeatable, and
+`--input-file` reads one input per non-empty line. `--dimensions`,
+`--encoding-format float|base64`, `--input-type query|document`, `--user`, and
+repeatable `--provider` (routing order) map to the Embeddings API fields. Use
+`--request` for multimodal or contextual (nested `string[][]`) input.
+
+With `--output`, the full response is written to that path and stdout shows
+only a receipt (model, count, dimensions, usage, bytes). Without it, JSON
+prints the upstream response, `-f jsonl` prints one embedding object per line,
+and `-f text` prints one vector per line.
+
+## Async batches
+
+The Batch API runs requests in the background at about half the sync price.
+Most batches finish in minutes; the limit is 24 hours. It supports
+`/v1/embeddings`, `/v1/chat/completions`, `/v1/responses`, and `/v1/messages`,
+with one model and one endpoint per batch.
+
+```sh
+# Submit: one request per line (or --chunk-size N lines per request)
+openrouter batch create --model openai/text-embedding-3-small \
+  --input-file ./corpus.txt --chunk-size 50
+
+# Or submit any batch body: {"endpoint", "model", "requests": [{custom_id, body}]}
+openrouter batch create --request ./batch.json
+
+openrouter batch list --status validating --status in_progress -f table
+openrouter batch status <batch-id>
+openrouter batch wait <batch-id> --interval 30 --timeout 3600
+openrouter batch results <batch-id> --all --output ./results.jsonl
+openrouter batch delete <batch-id>
+```
+
+`batch` also answers to `batches`. Notes:
+
+- `--input-file` builds `/v1/embeddings` requests. Each `custom_id` is
+  `line-<n>`, the 1-based line number of the request's first input, so results
+  map back to the source file. With `--chunk-size` above 1, the result's
+  `data[i]` is line `n + i` among the non-empty lines.
+- Results are not in request order; match them by `custom_id`. A `completed`
+  batch can still contain failed rows, and the `results` receipt counts them.
+- `--callback-url <https-url>` asks OpenRouter to POST a webhook when the batch
+  finishes. For chat, responses, and messages batches, `--provider <slug>` sets
+  `provider.only` and `--no-fallbacks` sets `allow_fallbacks: false`.
+  Embeddings batches do not accept provider routing, so the CLI rejects it.
+- A `--request` file may set `completion_window`; `24h` is the only accepted
+  value. `--limit` is 1 to 100 for `batch list` and 1 to 1000 for
+  `batch results`.
+- A batch can return `404` for a few seconds after `create`. `wait` retries
+  that for up to 60 seconds; `status` does not.
+- `results --output` to a local path writes each page as it arrives (to
+  `<path>.partial`, renamed when done), so memory stays at one page. Mirage
+  mounted paths can only be written whole, so there the rows are held as text
+  and written once at the end.
+- `status`, `wait`, and `list` omit inline `results`. Read rows with
+  `batch results`, which pages through `next_cursor` with `--all`.
+- There is no cancel. `delete` works only on a finished batch, removes stored
+  requests and results, and does not refund.
+- Embeddings batches do not support multimodal input, `input_type`, or
+  `provider`.
+- `embeddings create` reports its cost to the Mirage runner like `chat` does.
+  Batch commands report nothing: usage is null at submit, and the final
+  `usage.cost` appears on `batch status` once the batch completes.
+
 ## Streaming
 
 `openrouter chat --stream` parses OpenRouter SSE correctly:
@@ -142,8 +216,8 @@ Image generation prints a compact receipt instead of the upstream base64 body.
 ## Retry behavior
 
 Read-only GET requests retry once only when a `429` or `503` includes a numeric
-`Retry-After` of at most 15 seconds. Billable chat and image POST requests are
-not automatically retried because a network failure may be ambiguous and the
+`Retry-After` of at most 15 seconds. Billable chat, image, embeddings, and batch
+POST requests are not automatically retried because a network failure may be ambiguous and the
 API does not document an idempotency key for either operation.
 
 ## Library use

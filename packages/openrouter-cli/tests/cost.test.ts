@@ -71,6 +71,42 @@ describe("openrouter cost reporting", () => {
     ]);
   });
 
+  test("reports usd and tokens from an embeddings call", async () => {
+    const c = client(
+      json({
+        model: "openai/text-embedding-3-small",
+        data: [{ embedding: [0.1] }],
+        usage: { prompt_tokens: 19, total_tokens: 19, cost: 0.0000004 },
+      }),
+    );
+    const r = await scoped(() => c.createEmbeddings({ model: "openai/text-embedding-3-small", input: "hi" }));
+    expect(r.costs).toEqual([
+      {
+        provider: "openrouter",
+        usd: 0.0000004,
+        model: "openai/text-embedding-3-small",
+        promptTokens: 19,
+        completionTokens: null,
+        statusCode: 200,
+      },
+    ]);
+  });
+
+  test("batch create and delete report nothing: the cost is only known when the batch finishes", async () => {
+    const created = client(json({ id: "b1", status: "validating", usage: null }, 202));
+    const r1 = await scoped(() =>
+      created.createBatch({
+        endpoint: "/v1/embeddings",
+        model: "openai/text-embedding-3-small",
+        requests: [{ custom_id: "line-1", body: { input: "hi" } }],
+      }),
+    );
+    expect(r1.costs).toEqual([]);
+    const rejected = client(json({ error: { message: "still running" } }, 409));
+    const r2 = await scoped(() => rejected.deleteBatch("b1"));
+    expect(r2.costs).toEqual([]);
+  });
+
   test("reports a decision, whose usage names input_tokens / output_tokens", async () => {
     const c = client(
       json({

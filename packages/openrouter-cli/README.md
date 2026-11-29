@@ -170,14 +170,18 @@ openrouter batch delete <batch-id>
 - Results are not in request order; match them by `custom_id`. A `completed`
   batch can still contain failed rows, and the `results` receipt counts them.
 - `--callback-url <https-url>` asks OpenRouter to POST a webhook when the batch
-  finishes. `--provider <slug>` sets `provider.only`; `--no-fallbacks` sets
-  `allow_fallbacks: false`.
+  finishes. For chat, responses, and messages batches, `--provider <slug>` sets
+  `provider.only` and `--no-fallbacks` sets `allow_fallbacks: false`.
+  Embeddings batches do not accept provider routing, so the CLI rejects it.
+- A `--request` file may set `completion_window`; `24h` is the only accepted
+  value. `--limit` is 1 to 100 for `batch list` and 1 to 1000 for
+  `batch results`.
 - `status`, `wait`, and `list` omit inline `results`. Read rows with
   `batch results`, which pages through `next_cursor` with `--all`.
 - There is no cancel. `delete` works only on a finished batch, removes stored
   requests and results, and does not refund.
 - Embeddings batches do not support multimodal input, `input_type`, or
-  `provider` inside request bodies.
+  `provider`.
 - `embeddings create` reports its cost to the Mirage runner like `chat` does.
   Batch commands report nothing: usage is null at submit, and the final
   `usage.cost` appears on `batch status` once the batch completes.

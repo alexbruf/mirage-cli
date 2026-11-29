@@ -153,7 +153,7 @@ export interface DecisionsResponse extends JsonRecord {
   usage?: JsonRecord;
 }
 
-export type EmbeddingInput = string | string[] | number[] | number[][] | JsonRecord[];
+export type EmbeddingInput = string | string[] | string[][] | number[] | number[][] | JsonRecord[];
 
 export interface EmbeddingRequest extends JsonRecord {
   model: string;

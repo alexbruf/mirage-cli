@@ -294,8 +294,8 @@ export function buildProgram(): Command {
     .option("--dimensions <n>", "Embeddings only: output vector size, when supported")
     .option("--request <path>", "Batch JSON ({requests:[{custom_id, body}], ...}) from a file, or - for stdin")
     .option("--callback-url <url>", "Public HTTPS URL that receives a webhook when the batch finishes")
-    .option("--provider <slug>", "Restrict to this provider (provider.only); repeatable", collect, [])
-    .option("--no-fallbacks", "Set provider.allow_fallbacks to false")
+    .option("--provider <slug>", "Chat/responses/messages only: restrict to this provider (provider.only); repeatable", collect, [])
+    .option("--no-fallbacks", "Chat/responses/messages only: set provider.allow_fallbacks to false")
     .action(async (opts: BatchCreateOptions) => runBatchCreate(client(), opts, format()));
   batch
     .command("list")
@@ -308,13 +308,13 @@ export function buildProgram(): Command {
     .action(async (opts: BatchListOptions) => {
       const result = await client().listBatches({
         status: opts.status.length > 0 ? opts.status : undefined,
-        limit: opts.limit === undefined ? undefined : requiredInteger(opts.limit, "limit"),
+        limit: opts.limit === undefined ? undefined : boundedInteger(opts.limit, "limit", 1, 100),
         after: stringOpt(opts.after),
         created_after: stringOpt(opts.createdAfter),
         created_before: stringOpt(opts.createdBefore),
       });
       const rows = Array.isArray(result.data) ? result.data.map(batchSummary) : [];
-      console.log(renderList(result, rows, format()));
+      console.log(renderList({ ...result, data: rows }, rows, format()));
     });
   batch
     .command("status <id>")
@@ -519,7 +519,18 @@ async function runBatchCreate(
     : {};
   if (opts.provider.length > 0) provider.only = opts.provider;
   if (opts.fallbacks === false) provider.allow_fallbacks = false;
-  if (Object.keys(provider).length > 0) body.provider = provider;
+  if (Object.keys(provider).length > 0) {
+    if (endpoint === "/v1/embeddings") {
+      throw new Error("OpenRouter does not support provider routing on /v1/embeddings batches; drop --provider, --no-fallbacks, and provider.");
+    }
+    body.provider = provider;
+  }
+  if (base.completion_window !== undefined) {
+    if (base.completion_window !== "24h") {
+      throw new Error(`completion_window must be "24h", the only value OpenRouter accepts.`);
+    }
+    body.completion_window = "24h";
+  }
   const callbackUrl = opts.callbackUrl ?? (typeof base.callback_url === "string" ? base.callback_url : undefined);
   if (callbackUrl) {
     if (!/^https:\/\//i.test(callbackUrl)) throw new Error("callback-url must be a public https:// URL.");
@@ -601,7 +612,7 @@ async function runBatchResults(
   opts: BatchResultsOptions,
   format: Format,
 ): Promise<void> {
-  const limit = opts.limit === undefined ? undefined : requiredInteger(opts.limit, "limit");
+  const limit = opts.limit === undefined ? undefined : boundedInteger(opts.limit, "limit", 1, 1000);
   let cursor = stringOpt(opts.cursor);
   const rows: BatchResult[] = [];
   let hasMore = false;
@@ -1116,6 +1127,12 @@ function requiredInteger(value: unknown, name: string): number {
 function positiveInteger(value: unknown, name: string): number {
   const number = requiredInteger(value, name);
   if (number < 1) throw new Error(`${name} must be a positive integer.`);
+  return number;
+}
+
+function boundedInteger(value: unknown, name: string, min: number, max: number): number {
+  const number = requiredInteger(value, name);
+  if (number < min || number > max) throw new Error(`${name} must be between ${min} and ${max}.`);
   return number;
 }
 

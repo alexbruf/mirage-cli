@@ -149,16 +149,14 @@ describe("batch", () => {
       "--model", "openai/text-embedding-3-small",
       "--input-file", "/vfs/corpus.txt",
       "--chunk-size", "2",
-      "--provider", "openai", "--no-fallbacks",
       "--callback-url", "https://example.com/hook",
     );
     expect(calls[0]!.url.pathname).toBe("/api/v1/batches");
     const body = calls[0]!.body!;
-    expect(Object.keys(JSON.parse(body))).toEqual(["endpoint", "model", "provider", "callback_url", "requests"]);
+    expect(Object.keys(JSON.parse(body))).toEqual(["endpoint", "model", "callback_url", "requests"]);
     expect(JSON.parse(body)).toEqual({
       endpoint: "/v1/embeddings",
       model: "openai/text-embedding-3-small",
-      provider: { only: ["openai"], allow_fallbacks: false },
       callback_url: "https://example.com/hook",
       requests: [
         { custom_id: "line-1", body: { input: ["one", "two"] } },
@@ -190,6 +188,63 @@ describe("batch", () => {
 
     await run("batch", "create", "--request", "/vfs/chat.json");
     expect(JSON.parse(calls[0]!.body!)).toMatchObject({ endpoint: "/v1/chat/completions", model: "m/chat" });
+  });
+
+  test("rejects provider routing on embeddings batches before fetching", async () => {
+    process.env.OPENROUTER_API_KEY = "sk-test";
+    installVfs({ "/vfs/c.txt": "one\n" }, {});
+    const calls = recordFetch(() => json({ id: "b", status: "validating" }, 202));
+    await expect(run("batch", "create", "--model", "m/e", "--input-file", "/vfs/c.txt", "--provider", "openai"))
+      .rejects.toThrow("does not support provider routing");
+    await expect(run("batch", "create", "--model", "m/e", "--input-file", "/vfs/c.txt", "--no-fallbacks"))
+      .rejects.toThrow("does not support provider routing");
+    expect(calls).toHaveLength(0);
+  });
+
+  test("keeps provider routing and completion_window on a chat batch", async () => {
+    process.env.OPENROUTER_API_KEY = "sk-test";
+    installVfs({
+      "/vfs/chat.json": JSON.stringify({
+        endpoint: "/v1/chat/completions",
+        model: "m/chat",
+        completion_window: "24h",
+        requests: [{ custom_id: "c1", body: { messages: [] } }],
+      }),
+      "/vfs/bad.json": JSON.stringify({
+        endpoint: "/v1/chat/completions",
+        model: "m/chat",
+        completion_window: "48h",
+        requests: [{ custom_id: "c1", body: { messages: [] } }],
+      }),
+    }, {});
+    const calls = recordFetch(() => json({ id: "b", status: "validating" }, 202));
+    captureLog();
+    await expect(run("batch", "create", "--request", "/vfs/bad.json")).rejects.toThrow('completion_window must be "24h"');
+    expect(calls).toHaveLength(0);
+    await run("batch", "create", "--request", "/vfs/chat.json", "--provider", "anthropic", "--no-fallbacks");
+    const body = JSON.parse(calls[0]!.body!);
+    expect(Object.keys(body)).toEqual(["endpoint", "model", "provider", "completion_window", "requests"]);
+    expect(body.provider).toEqual({ only: ["anthropic"], allow_fallbacks: false });
+    expect(body.completion_window).toBe("24h");
+  });
+
+  test("list and results enforce --limit bounds before fetching", async () => {
+    process.env.OPENROUTER_API_KEY = "sk-test";
+    const calls = recordFetch(() => json({ data: [] }));
+    await expect(run("batch", "list", "--limit", "0")).rejects.toThrow("between 1 and 100");
+    await expect(run("batch", "list", "--limit", "101")).rejects.toThrow("between 1 and 100");
+    await expect(run("batch", "results", "b1", "--limit", "1001")).rejects.toThrow("between 1 and 1000");
+    expect(calls).toHaveLength(0);
+  });
+
+  test("list -f json strips inline results too", async () => {
+    process.env.OPENROUTER_API_KEY = "sk-test";
+    recordFetch(() => json({ object: "list", data: [{ id: "b", status: "completed", results: [{ custom_id: "x" }] }], has_more: false }));
+    const out = captureLog();
+    await run("batch", "list");
+    const parsed = JSON.parse(out[0]!);
+    expect(parsed.data).toEqual([{ id: "b", status: "completed" }]);
+    expect(parsed.has_more).toBe(false);
   });
 
   test("list sends repeated status filters and strips results", async () => {

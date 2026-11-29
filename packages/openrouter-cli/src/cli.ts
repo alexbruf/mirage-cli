@@ -2,10 +2,19 @@ import { Command } from "commander";
 import { Buffer } from "node:buffer";
 import {
   ApiError,
+  type Batch,
+  BATCH_ENDPOINTS,
+  type BatchCreateRequest,
+  type BatchEndpoint,
+  type BatchRequestItem,
+  type BatchResult,
   type ChatRequest,
   type ChatResponse,
   type DecisionsRequest,
   type DecisionsResponse,
+  type EmbeddingRequest,
+  type EmbeddingResponse,
+  FINAL_BATCH_STATUSES,
   type ImageGenerationRequest,
   type ImageGenerationResponse,
   type ImageReference,
@@ -69,6 +78,51 @@ interface ImageGenerateOptions {
   reference: string[];
 }
 
+interface EmbeddingsCreateOptions {
+  model?: string;
+  input: string[];
+  inputFile?: string;
+  request?: string;
+  dimensions?: string;
+  encodingFormat?: string;
+  inputType?: string;
+  user?: string;
+  provider: string[];
+  output?: string;
+}
+
+interface BatchCreateOptions {
+  model?: string;
+  endpoint: string;
+  request?: string;
+  inputFile?: string;
+  chunkSize: string;
+  dimensions?: string;
+  callbackUrl?: string;
+  provider: string[];
+  fallbacks: boolean;
+}
+
+interface BatchListOptions {
+  status: string[];
+  limit?: string;
+  after?: string;
+  createdAfter?: string;
+  createdBefore?: string;
+}
+
+interface BatchWaitOptions {
+  interval: string;
+  timeout: string;
+}
+
+interface BatchResultsOptions {
+  limit?: string;
+  cursor?: string;
+  all?: boolean;
+  output?: string;
+}
+
 interface MirageFileIoBridge {
   canHandle(path: unknown): boolean;
   readFileSync(path: unknown, options?: unknown): string | Uint8Array | null;
@@ -85,13 +139,14 @@ const MAX_GENERATED_IMAGE_BYTES = 32 * 1024 * 1024;
 const MAX_REFERENCE_IMAGE_BYTES = 16 * 1024 * 1024;
 const MAX_REFERENCE_TOTAL_BYTES = 32 * 1024 * 1024;
 const MAX_REFERENCE_IMAGES = 4;
+const DEFAULT_BATCH_CHUNK_SIZE = 1;
 
 export function buildProgram(): Command {
   const program = new Command();
   program
     .name("openrouter")
     .description(
-      "OpenRouter CLI for model discovery, quota inspection, generation metadata, chat completions, and typed decisions.",
+      "OpenRouter CLI for model discovery, quota inspection, generation metadata, chat, typed decisions, images, embeddings, and async batches.",
     )
     .version(VERSION)
     .option("--api-key <key>", "API key (or OPENROUTER_API_KEY)")
@@ -194,6 +249,96 @@ export function buildProgram(): Command {
     )
     .action(async (opts: ImageGenerateOptions) => runImageGeneration(client(), opts, format()));
 
+  const embeddings = program.command("embeddings").description("Discover embedding models and create embeddings");
+  embeddings
+    .command("models")
+    .description("List models available through the Embeddings API")
+    .action(async () => {
+      const result = await client().embeddingModels();
+      console.log(renderList(result, Array.isArray(result.data) ? result.data : [], format()));
+    });
+  embeddings
+    .command("create")
+    .description("Create embeddings synchronously (billable). Use `batch create` for large async jobs")
+    .option("--model <slug>", "Embedding model slug. Required unless supplied by --request")
+    .option("--input <text>", "Text to embed; repeatable", collect, [])
+    .option("--input-file <path>", "Text file with one input per non-empty line, or - for stdin")
+    .option("--request <path>", "Full Embeddings API JSON body from a file, or - for stdin")
+    .option("--dimensions <n>", "Output vector size, when the model supports it")
+    .option("--encoding-format <fmt>", "float or base64")
+    .option("--input-type <type>", "query or document, for models that require it")
+    .option("--user <id>", "Stable end-user identifier")
+    .option("--provider <slug>", "Preferred provider slug; repeatable", collect, [])
+    .option("--output <path>", "Write the full response JSON here and print a compact receipt")
+    .action(async (opts: EmbeddingsCreateOptions) => runEmbeddings(client(), opts, format()));
+
+  const batch = program
+    .command("batch")
+    .alias("batches")
+    .description("Async Batch API: about half price, results usually in minutes and within 24h");
+  batch
+    .command("create")
+    .description("Submit a batch (billable when processed) and print its id and status")
+    .option("--model <slug>", "Model for every request. Required unless supplied by --request")
+    .option(
+      "--endpoint <path>",
+      `Batch endpoint: ${BATCH_ENDPOINTS.join(", ")}`,
+      "/v1/embeddings",
+    )
+    .option("--input-file <path>", "Embeddings only: one input per non-empty line, or - for stdin")
+    .option(
+      "--chunk-size <n>",
+      "Embeddings only: inputs per request; custom_id is line-<first line number>",
+      String(DEFAULT_BATCH_CHUNK_SIZE),
+    )
+    .option("--dimensions <n>", "Embeddings only: output vector size, when supported")
+    .option("--request <path>", "Batch JSON ({requests:[{custom_id, body}], ...}) from a file, or - for stdin")
+    .option("--callback-url <url>", "Public HTTPS URL that receives a webhook when the batch finishes")
+    .option("--provider <slug>", "Restrict to this provider (provider.only); repeatable", collect, [])
+    .option("--no-fallbacks", "Set provider.allow_fallbacks to false")
+    .action(async (opts: BatchCreateOptions) => runBatchCreate(client(), opts, format()));
+  batch
+    .command("list")
+    .description("List batches, newest first")
+    .option("--status <status>", "validating, in_progress, completed, failed, expired, cancelled; repeatable", collect, [])
+    .option("--limit <n>", "1 to 100; defaults to 20")
+    .option("--after <id>", "Cursor: the previous page's last_id")
+    .option("--created-after <time>", "Unix seconds or ISO 8601 datetime")
+    .option("--created-before <time>", "Unix seconds or ISO 8601 datetime")
+    .action(async (opts: BatchListOptions) => {
+      const result = await client().listBatches({
+        status: opts.status.length > 0 ? opts.status : undefined,
+        limit: opts.limit === undefined ? undefined : requiredInteger(opts.limit, "limit"),
+        after: stringOpt(opts.after),
+        created_after: stringOpt(opts.createdAfter),
+        created_before: stringOpt(opts.createdBefore),
+      });
+      const rows = Array.isArray(result.data) ? result.data.map(batchSummary) : [];
+      console.log(renderList(result, rows, format()));
+    });
+  batch
+    .command("status <id>")
+    .description("Show batch status, request counts, usage, and error without inline results")
+    .action(async (id: string) => console.log(renderObject(batchSummary(await client().batch(id)), format())));
+  batch
+    .command("wait <id>")
+    .description("Poll until the batch reaches a final status, then print its status")
+    .option("--interval <seconds>", "Seconds between polls", "30")
+    .option("--timeout <seconds>", "Give up after this many seconds", "3600")
+    .action(async (id: string, opts: BatchWaitOptions) => runBatchWait(client(), id, opts, format()));
+  batch
+    .command("results <id>")
+    .description("Read result rows (one page, or every page with --all)")
+    .option("--limit <n>", "Rows per page, 1 to 1000; defaults to 500")
+    .option("--cursor <token>", "next_cursor from the previous page")
+    .option("--all", "Follow next_cursor until every row is read")
+    .option("--output <path>", "Write rows as JSONL here and print a compact receipt")
+    .action(async (id: string, opts: BatchResultsOptions) => runBatchResults(client(), id, opts, format()));
+  batch
+    .command("delete <id>")
+    .description("Delete a finished batch's stored requests and results (no refund)")
+    .action(async (id: string) => console.log(renderObject(await client().deleteBatch(id), format())));
+
   const providers = program.command("providers").description("Inspect OpenRouter providers");
   providers
     .command("list")
@@ -258,6 +403,11 @@ Examples:
   openrouter images models -f table
   openrouter images endpoints openai/gpt-image-1-mini
   openrouter images generate --model openai/gpt-image-1-mini --prompt "A blue orchid" --output /sessions/<id>/orchid.png
+  openrouter embeddings models -f table
+  openrouter embeddings create --model openai/text-embedding-3-small --input "hello" --input "world"
+  openrouter batch create --model openai/text-embedding-3-small --input-file /data/corpus.txt --chunk-size 50
+  openrouter batch wait <batch-id>
+  openrouter batch results <batch-id> --all --output /sessions/<id>/embeddings.jsonl
   openrouter key
   openrouter chat --model anthropic/claude-sonnet-4.6 --prompt "Summarize this"
   openrouter chat --request /data/openrouter-request.json
@@ -270,10 +420,224 @@ Decisions questions are a JSON object keyed by name, each with a type:
    "severity":{"type":"score",  "instructions":"How severe?",     "criteria":["Low","Medium","High"]}}
   box (jev-1.14 only) takes instructions naming an image target and no criteria.
 
-Auth: OPENROUTER_API_KEY or --api-key. Chat, decisions and images generate are billable and should be write-gated in Mirage.
+Auth: OPENROUTER_API_KEY or --api-key. chat, decisions, images generate, embeddings create, batch create,
+and batch delete should be write-gated in Mirage; all but batch delete are billable.
 `,
   );
   return program;
+}
+
+async function runEmbeddings(
+  client: OpenRouterClient,
+  opts: EmbeddingsCreateOptions,
+  format: Format,
+): Promise<void> {
+  const request = (opts.request ? await readJsonRequest(opts.request) : {}) as Partial<EmbeddingRequest> & JsonRecord;
+  const cliInputs = [...opts.input, ...(opts.inputFile ? await readInputLines(opts.inputFile) : [])];
+  if (opts.request && cliInputs.length > 0) {
+    throw new Error("Use either --input/--input-file or --request, not both.");
+  }
+  if (cliInputs.length > 0) request.input = cliInputs.length === 1 ? cliInputs[0]! : cliInputs;
+  if (opts.model) request.model = opts.model;
+  if (typeof request.model !== "string" || request.model === "") {
+    throw new Error("A model is required. Pass --model <author/slug> or include model in --request.");
+  }
+  if (request.input === undefined || (Array.isArray(request.input) && request.input.length === 0)) {
+    throw new Error("Input is required. Pass --input, --input-file, or include input in --request.");
+  }
+  if (opts.dimensions !== undefined) request.dimensions = positiveInteger(opts.dimensions, "dimensions");
+  if (opts.encodingFormat !== undefined) {
+    if (opts.encodingFormat !== "float" && opts.encodingFormat !== "base64") {
+      throw new Error("encoding-format must be float or base64.");
+    }
+    request.encoding_format = opts.encodingFormat;
+  }
+  if (opts.inputType) request.input_type = opts.inputType;
+  if (opts.user) request.user = opts.user;
+  if (opts.provider.length > 0) {
+    request.provider = { ...(isRecord(request.provider) ? request.provider : {}), order: opts.provider };
+  }
+
+  const response = await client.createEmbeddings(request as EmbeddingRequest);
+  if (!Array.isArray(response.data)) {
+    throw new Error("OpenRouter embeddings response is missing a data array.");
+  }
+  if (opts.output) {
+    const bytes = new TextEncoder().encode(JSON.stringify(response));
+    await writeFile(opts.output, bytes);
+    console.log(renderObject({ ...embeddingReceipt(response), path: opts.output, bytes: bytes.byteLength }, format));
+    return;
+  }
+  if (format === "text") {
+    console.log(response.data.map((item) => JSON.stringify(item.embedding)).join("\n"));
+    return;
+  }
+  console.log(renderList(response, response.data, format));
+}
+
+function embeddingReceipt(response: EmbeddingResponse): JsonRecord {
+  const first = response.data[0]?.embedding;
+  return {
+    model: response.model,
+    count: response.data.length,
+    ...(Array.isArray(first) ? { dimensions: first.length } : {}),
+    ...(response.usage === undefined ? {} : { usage: response.usage }),
+  };
+}
+
+async function runBatchCreate(
+  client: OpenRouterClient,
+  opts: BatchCreateOptions,
+  format: Format,
+): Promise<void> {
+  if (opts.request && opts.inputFile) throw new Error("Use either --input-file or --request, not both.");
+  const fromFile = opts.request ? await readJsonOrArray(opts.request) : undefined;
+  const base: JsonRecord = Array.isArray(fromFile) ? { requests: fromFile } : (fromFile ?? {});
+  const endpoint = (opts.endpoint !== "/v1/embeddings" || base.endpoint === undefined
+    ? opts.endpoint
+    : base.endpoint) as BatchEndpoint;
+  if (!(BATCH_ENDPOINTS as readonly string[]).includes(endpoint)) {
+    throw new Error(`Unsupported batch endpoint ${String(endpoint)}. Use one of: ${BATCH_ENDPOINTS.join(", ")}`);
+  }
+  const model = opts.model ?? (typeof base.model === "string" ? base.model : undefined);
+  if (!model) throw new Error("A model is required. Pass --model <author/slug> or include model in --request.");
+
+  let requests: BatchRequestItem[];
+  if (opts.inputFile) {
+    if (endpoint !== "/v1/embeddings") throw new Error("--input-file only builds /v1/embeddings batches.");
+    const chunkSize = positiveInteger(opts.chunkSize, "chunk-size");
+    const dimensions = opts.dimensions === undefined ? undefined : positiveInteger(opts.dimensions, "dimensions");
+    requests = embeddingBatchRequests(await readInputLines(opts.inputFile, true), chunkSize, dimensions);
+  } else {
+    if (opts.dimensions !== undefined) throw new Error("--dimensions only applies with --input-file.");
+    requests = validateBatchRequests(base.requests);
+  }
+
+  const body: BatchCreateRequest = { endpoint, model, requests };
+  const provider: { only?: string[]; allow_fallbacks?: boolean } = isRecord(base.provider)
+    ? { ...(base.provider as { only?: string[]; allow_fallbacks?: boolean }) }
+    : {};
+  if (opts.provider.length > 0) provider.only = opts.provider;
+  if (opts.fallbacks === false) provider.allow_fallbacks = false;
+  if (Object.keys(provider).length > 0) body.provider = provider;
+  const callbackUrl = opts.callbackUrl ?? (typeof base.callback_url === "string" ? base.callback_url : undefined);
+  if (callbackUrl) {
+    if (!/^https:\/\//i.test(callbackUrl)) throw new Error("callback-url must be a public https:// URL.");
+    body.callback_url = callbackUrl;
+  }
+
+  const created = await client.createBatch(body);
+  console.log(renderObject(batchSummary(created), format));
+}
+
+/** One request per chunk of non-empty lines; custom_id records the 1-based first line number. */
+function embeddingBatchRequests(
+  lines: { line: number; text: string }[],
+  chunkSize: number,
+  dimensions: number | undefined,
+): BatchRequestItem[] {
+  if (lines.length === 0) throw new Error("The input file has no non-empty lines.");
+  const requests: BatchRequestItem[] = [];
+  for (let i = 0; i < lines.length; i += chunkSize) {
+    const chunk = lines.slice(i, i + chunkSize);
+    requests.push({
+      custom_id: `line-${chunk[0]!.line}`,
+      body: {
+        input: chunkSize === 1 ? chunk[0]!.text : chunk.map((entry) => entry.text),
+        ...(dimensions === undefined ? {} : { dimensions }),
+      },
+    });
+  }
+  return requests;
+}
+
+function validateBatchRequests(value: unknown): BatchRequestItem[] {
+  if (!Array.isArray(value) || value.length === 0) {
+    throw new Error("Batch requests are required: pass --input-file, or --request with a non-empty requests array.");
+  }
+  const seen = new Set<string>();
+  return value.map((entry, index) => {
+    if (!isRecord(entry) || typeof entry.custom_id !== "string" || entry.custom_id === "" || !isRecord(entry.body)) {
+      throw new Error(`Batch request ${index} must be an object with a string custom_id and an object body.`);
+    }
+    if (seen.has(entry.custom_id)) throw new Error(`Duplicate custom_id in batch: ${entry.custom_id}`);
+    seen.add(entry.custom_id);
+    return { custom_id: entry.custom_id, body: entry.body };
+  });
+}
+
+function batchSummary(batch: Batch): JsonRecord {
+  const { results: _results, ...rest } = batch;
+  return rest;
+}
+
+async function runBatchWait(
+  client: OpenRouterClient,
+  id: string,
+  opts: BatchWaitOptions,
+  format: Format,
+): Promise<void> {
+  const interval = positiveNumber(opts.interval, "interval");
+  const timeout = positiveNumber(opts.timeout, "timeout");
+  const deadline = Date.now() + timeout * 1000;
+  for (;;) {
+    const current = await client.batch(id);
+    if ((FINAL_BATCH_STATUSES as readonly string[]).includes(current.status)) {
+      console.log(renderObject(batchSummary(current), format));
+      return;
+    }
+    if (Date.now() + interval * 1000 > deadline) {
+      throw new Error(
+        `Batch ${id} is still ${current.status} after ${timeout}s. Run \`openrouter batch wait ${id}\` again later.`,
+      );
+    }
+    await new Promise((resolve) => setTimeout(resolve, interval * 1000));
+  }
+}
+
+async function runBatchResults(
+  client: OpenRouterClient,
+  id: string,
+  opts: BatchResultsOptions,
+  format: Format,
+): Promise<void> {
+  const limit = opts.limit === undefined ? undefined : requiredInteger(opts.limit, "limit");
+  let cursor = stringOpt(opts.cursor);
+  const rows: BatchResult[] = [];
+  let hasMore = false;
+  let nextCursor: string | null | undefined;
+  try {
+    do {
+      const page = await client.batchResults(id, { limit, cursor });
+      rows.push(...(Array.isArray(page.data) ? page.data : []));
+      hasMore = page.has_more === true && typeof page.next_cursor === "string";
+      nextCursor = page.next_cursor;
+      cursor = page.next_cursor ?? undefined;
+    } while (opts.all && hasMore);
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 409) {
+      throw new Error(`Batch ${id} is not finished yet. Run \`openrouter batch wait ${id}\` first.`);
+    }
+    throw error;
+  }
+
+  const failed = rows.filter((row) => row.error !== null && row.error !== undefined).length;
+  if (opts.output) {
+    const bytes = new TextEncoder().encode(rows.map((row) => JSON.stringify(row)).join("\n") + (rows.length ? "\n" : ""));
+    await writeFile(opts.output, bytes);
+    console.log(renderObject({
+      id,
+      path: opts.output,
+      rows: rows.length,
+      failed,
+      bytes: bytes.byteLength,
+      has_more: hasMore,
+      ...(hasMore ? { next_cursor: nextCursor } : {}),
+    }, format));
+    return;
+  }
+  const envelope = { data: rows, has_more: hasMore, next_cursor: hasMore ? nextCursor : null };
+  console.log(renderList(envelope, rows, format));
 }
 
 async function runImageGeneration(
@@ -640,6 +1004,29 @@ async function readJsonRequest(path: string): Promise<JsonRecord> {
   return value;
 }
 
+async function readJsonOrArray(path: string): Promise<JsonRecord | unknown[]> {
+  const raw = path === "-" ? await readStdin() : await readFile(path);
+  const value = JSON.parse(raw) as unknown;
+  if (!isRecord(value) && !Array.isArray(value)) {
+    throw new Error("Batch request JSON must be an object or an array of requests.");
+  }
+  return value;
+}
+
+async function readInputLines(path: string): Promise<string[]>;
+async function readInputLines(path: string, withLines: true): Promise<{ line: number; text: string }[]>;
+async function readInputLines(
+  path: string,
+  withLines = false,
+): Promise<string[] | { line: number; text: string }[]> {
+  const raw = path === "-" ? await readStdin() : await readFile(path);
+  const entries = raw
+    .split("\n")
+    .map((text, index) => ({ line: index + 1, text: text.replace(/\r$/, "") }))
+    .filter((entry) => entry.text.trim() !== "");
+  return withLines ? entries : entries.map((entry) => entry.text);
+}
+
 function fileIoBridge(): MirageFileIoBridge | undefined {
   return (
     globalThis as typeof globalThis & { __MIRAGE_CLI_FILE_IO__?: MirageFileIoBridge }
@@ -674,7 +1061,7 @@ async function writeFile(path: string, bytes: Uint8Array): Promise<void> {
   const bridge = fileIoBridge();
   if (bridge?.canHandle(path)) {
     if (bridge.writeFileSync?.(path, bytes)) return;
-    throw new Error(`Mirage VFS refused to write generated image: ${path}`);
+    throw new Error(`Mirage VFS refused to write: ${path}`);
   }
   const [{ dirname }, { mkdirSync, writeFileSync }] = await Promise.all([
     import("node:path"),
@@ -723,6 +1110,18 @@ function requiredNumber(value: unknown, name: string): number {
 function requiredInteger(value: unknown, name: string): number {
   const number = requiredNumber(value, name);
   if (!Number.isInteger(number)) throw new Error(`${name} must be an integer.`);
+  return number;
+}
+
+function positiveInteger(value: unknown, name: string): number {
+  const number = requiredInteger(value, name);
+  if (number < 1) throw new Error(`${name} must be a positive integer.`);
+  return number;
+}
+
+function positiveNumber(value: unknown, name: string): number {
+  const number = requiredNumber(value, name);
+  if (number <= 0) throw new Error(`${name} must be greater than 0.`);
   return number;
 }
 

@@ -25,7 +25,7 @@ import {
 import { resolveConfig } from "./config.ts";
 import { parseFormat, renderList, renderObject, type Format } from "./output.ts";
 
-const VERSION = "0.3.0";
+const VERSION = "0.4.0";
 
 interface GlobalOptions {
   apiKey?: string;

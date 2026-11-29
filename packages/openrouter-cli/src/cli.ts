@@ -600,7 +600,11 @@ async function runBatchWait(
     } catch (error) {
       // A just-submitted batch can 404 for a few seconds before it becomes visible.
       if (error instanceof ApiError && error.status === 404 && Date.now() - started < NEW_BATCH_404_GRACE_MS) {
-        await new Promise((resolve) => setTimeout(resolve, Math.min(interval * 1000, 5000)));
+        const remaining = deadline - Date.now();
+        if (remaining <= 0) {
+          throw new Error(`Batch ${id} was not found within ${timeout}s. Check the id, or run \`openrouter batch wait ${id}\` again.`);
+        }
+        await new Promise((resolve) => setTimeout(resolve, Math.min(interval * 1000, 5000, remaining)));
         continue;
       }
       throw error;
@@ -626,34 +630,45 @@ async function runBatchResults(
 ): Promise<void> {
   const limit = opts.limit === undefined ? undefined : boundedInteger(opts.limit, "limit", 1, 1000);
   let cursor = stringOpt(opts.cursor);
+  // With --output, each page goes straight to the sink, so memory stays at one page
+  // on local disk. Without --output, rows are collected for rendering.
+  const sink = opts.output ? await openJsonlSink(opts.output) : undefined;
   const rows: BatchResult[] = [];
+  let count = 0;
+  let failed = 0;
   let hasMore = false;
   let nextCursor: string | null | undefined;
   try {
     do {
       const page = await client.batchResults(id, { limit, cursor });
-      rows.push(...(Array.isArray(page.data) ? page.data : []));
+      const pageRows = Array.isArray(page.data) ? page.data : [];
+      count += pageRows.length;
+      failed += pageRows.filter((row) => row.error !== null && row.error !== undefined).length;
+      if (sink) {
+        if (pageRows.length > 0) await sink.append(pageRows.map((row) => `${JSON.stringify(row)}\n`).join(""));
+      } else {
+        rows.push(...pageRows);
+      }
       hasMore = page.has_more === true && typeof page.next_cursor === "string";
       nextCursor = page.next_cursor;
       cursor = page.next_cursor ?? undefined;
     } while (opts.all && hasMore);
   } catch (error) {
+    await sink?.abort();
     if (error instanceof ApiError && error.status === 409) {
       throw new Error(`Batch ${id} is not finished yet. Run \`openrouter batch wait ${id}\` first.`);
     }
     throw error;
   }
 
-  const failed = rows.filter((row) => row.error !== null && row.error !== undefined).length;
-  if (opts.output) {
-    const bytes = new TextEncoder().encode(rows.map((row) => JSON.stringify(row)).join("\n") + (rows.length ? "\n" : ""));
-    await writeFile(opts.output, bytes);
+  if (sink) {
+    const bytes = await sink.finish();
     console.log(renderObject({
       id,
       path: opts.output,
-      rows: rows.length,
+      rows: count,
       failed,
-      bytes: bytes.byteLength,
+      bytes,
       has_more: hasMore,
       ...(hasMore ? { next_cursor: nextCursor } : {}),
     }, format));
@@ -661,6 +676,56 @@ async function runBatchResults(
   }
   const envelope = { data: rows, has_more: hasMore, next_cursor: hasMore ? nextCursor : null };
   console.log(renderList(envelope, rows, format));
+}
+
+interface JsonlSink {
+  append(text: string): Promise<void>;
+  /** Moves the finished file into place and returns its byte count. */
+  finish(): Promise<number>;
+  /** Drops a partial file so a failed run leaves nothing at the output path. */
+  abort(): Promise<void>;
+}
+
+/**
+ * Local paths are appended page by page to `<path>.partial`, then renamed on
+ * success. The Mirage VFS bridge only writes whole files, so a mounted path is
+ * buffered as text and written once at the end.
+ */
+async function openJsonlSink(path: string): Promise<JsonlSink> {
+  const encoder = new TextEncoder();
+  let bytes = 0;
+  const bridge = fileIoBridge();
+  if (bridge?.canHandle(path)) {
+    const chunks: string[] = [];
+    return {
+      async append(text) {
+        chunks.push(text);
+        bytes += encoder.encode(text).byteLength;
+      },
+      async finish() {
+        await writeFile(path, encoder.encode(chunks.join("")));
+        return bytes;
+      },
+      async abort() {},
+    };
+  }
+  const [{ dirname }, fs] = await Promise.all([import("node:path"), import("node:fs")]);
+  const partial = `${path}.partial`;
+  fs.mkdirSync(dirname(path), { recursive: true });
+  fs.writeFileSync(partial, "");
+  return {
+    async append(text) {
+      fs.appendFileSync(partial, text);
+      bytes += encoder.encode(text).byteLength;
+    },
+    async finish() {
+      fs.renameSync(partial, path);
+      return bytes;
+    },
+    async abort() {
+      fs.rmSync(partial, { force: true });
+    },
+  };
 }
 
 async function runImageGeneration(

@@ -1,4 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { buildProgram } from "../src/cli.ts";
 import { ApiError, OpenRouterClient } from "../src/client.ts";
 
@@ -285,6 +288,16 @@ describe("batch", () => {
     expect(JSON.parse(out[0]!)).toEqual({ id: "b1", status: "completed" });
   });
 
+  test("wait keeps 404 retries inside --timeout", async () => {
+    process.env.OPENROUTER_API_KEY = "sk-test";
+    recordFetch(() => json({ error: { code: 404, message: "Batch job b1 not found." } }, 404));
+    const started = Date.now();
+    await expect(run("batch", "wait", "b1", "--interval", "30", "--timeout", "0.2")).rejects.toThrow(
+      "was not found within 0.2s",
+    );
+    expect(Date.now() - started).toBeLessThan(2000);
+  });
+
   test("wait gives up after the timeout", async () => {
     process.env.OPENROUTER_API_KEY = "sk-test";
     recordFetch(() => json({ id: "b1", status: "in_progress" }));
@@ -308,6 +321,39 @@ describe("batch", () => {
     expect(calls[0]!.url.searchParams.get("limit")).toBe("1");
     expect(written["/vfs/r.jsonl"]!.trim().split("\n").map((line) => JSON.parse(line).custom_id)).toEqual(["a", "b"]);
     expect(JSON.parse(out[0]!)).toMatchObject({ rows: 2, failed: 1, has_more: false });
+  });
+
+  test("results --all --output streams pages to a local file and leaves nothing on failure", async () => {
+    process.env.OPENROUTER_API_KEY = "sk-test";
+    const dir = mkdtempSync(join(tmpdir(), "or-results-"));
+    try {
+      const path = join(dir, "nested", "r.jsonl");
+      const pages = [
+        { data: [{ custom_id: "a", response: { body: {} }, error: null }], has_more: true, next_cursor: "c2" },
+        { data: [{ custom_id: "b", response: { body: {} }, error: null }], has_more: false, next_cursor: null },
+      ];
+      let partialSeenMidway = false;
+      recordFetch((_call, index) => {
+        if (index === 1) partialSeenMidway = readFileSync(`${path}.partial`, "utf8").includes('"custom_id":"a"');
+        return json(pages[index]);
+      });
+      const out = captureLog();
+      await run("batch", "results", "b1", "--all", "--output", path);
+      expect(partialSeenMidway).toBe(true);
+      expect(existsSync(`${path}.partial`)).toBe(false);
+      expect(readFileSync(path, "utf8").trim().split("\n").map((line) => JSON.parse(line).custom_id)).toEqual(["a", "b"]);
+      expect(JSON.parse(out[0]!)).toMatchObject({ rows: 2, failed: 0, has_more: false });
+
+      const failPath = join(dir, "fail.jsonl");
+      recordFetch((_call, index) =>
+        index === 0 ? json(pages[0]) : json({ error: { message: "rate limited" } }, 500),
+      );
+      await expect(run("batch", "results", "b1", "--all", "--output", failPath)).rejects.toThrow();
+      expect(existsSync(failPath)).toBe(false);
+      expect(existsSync(`${failPath}.partial`)).toBe(false);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   test("results explains a 409 for an unfinished batch", async () => {

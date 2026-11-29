@@ -178,6 +178,10 @@ openrouter batch delete <batch-id>
   `batch results`.
 - A batch can return `404` for a few seconds after `create`. `wait` retries
   that for up to 60 seconds; `status` does not.
+- `results --output` to a local path writes each page as it arrives (to
+  `<path>.partial`, renamed when done), so memory stays at one page. Mirage
+  mounted paths can only be written whole, so there the rows are held as text
+  and written once at the end.
 - `status`, `wait`, and `list` omit inline `results`. Read rows with
   `batch results`, which pages through `next_cursor` with `--all`.
 - There is no cancel. `delete` works only on a finished batch, removes stored

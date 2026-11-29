@@ -272,6 +272,19 @@ describe("batch", () => {
     expect(JSON.parse(out[0]!)).toEqual({ id: "b1", status: "completed", request_counts: { total: 1 } });
   });
 
+  test("wait retries a 404 right after submit, then polls normally", async () => {
+    process.env.OPENROUTER_API_KEY = "sk-test";
+    const calls = recordFetch((_call, index) =>
+      index === 0
+        ? json({ error: { code: 404, message: "Batch job b1 not found." } }, 404)
+        : json({ id: "b1", status: "completed" }),
+    );
+    const out = captureLog();
+    await run("batch", "wait", "b1", "--interval", "0.01", "--timeout", "5");
+    expect(calls).toHaveLength(2);
+    expect(JSON.parse(out[0]!)).toEqual({ id: "b1", status: "completed" });
+  });
+
   test("wait gives up after the timeout", async () => {
     process.env.OPENROUTER_API_KEY = "sk-test";
     recordFetch(() => json({ id: "b1", status: "in_progress" }));

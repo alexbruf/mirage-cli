@@ -176,6 +176,8 @@ openrouter batch delete <batch-id>
 - A `--request` file may set `completion_window`; `24h` is the only accepted
   value. `--limit` is 1 to 100 for `batch list` and 1 to 1000 for
   `batch results`.
+- A batch can return `404` for a few seconds after `create`. `wait` retries
+  that for up to 60 seconds; `status` does not.
 - `status`, `wait`, and `list` omit inline `results`. Read rows with
   `batch results`, which pages through `next_cursor` with `--all`.
 - There is no cancel. `delete` works only on a finished batch, removes stored

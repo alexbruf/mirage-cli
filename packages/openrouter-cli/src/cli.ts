@@ -140,6 +140,7 @@ const MAX_REFERENCE_IMAGE_BYTES = 16 * 1024 * 1024;
 const MAX_REFERENCE_TOTAL_BYTES = 32 * 1024 * 1024;
 const MAX_REFERENCE_IMAGES = 4;
 const DEFAULT_BATCH_CHUNK_SIZE = 1;
+const NEW_BATCH_404_GRACE_MS = 60_000;
 
 export function buildProgram(): Command {
   const program = new Command();
@@ -590,9 +591,20 @@ async function runBatchWait(
 ): Promise<void> {
   const interval = positiveNumber(opts.interval, "interval");
   const timeout = positiveNumber(opts.timeout, "timeout");
-  const deadline = Date.now() + timeout * 1000;
+  const started = Date.now();
+  const deadline = started + timeout * 1000;
   for (;;) {
-    const current = await client.batch(id);
+    let current: Batch;
+    try {
+      current = await client.batch(id);
+    } catch (error) {
+      // A just-submitted batch can 404 for a few seconds before it becomes visible.
+      if (error instanceof ApiError && error.status === 404 && Date.now() - started < NEW_BATCH_404_GRACE_MS) {
+        await new Promise((resolve) => setTimeout(resolve, Math.min(interval * 1000, 5000)));
+        continue;
+      }
+      throw error;
+    }
     if ((FINAL_BATCH_STATUSES as readonly string[]).includes(current.status)) {
       console.log(renderObject(batchSummary(current), format));
       return;

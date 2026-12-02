@@ -7,6 +7,8 @@ import { err, isoNow, line, out, write } from '../output';
 import {
 	INTERACTIVE_TYPES,
 	wireStatus,
+	type AiDetection,
+	type ArticleAiCheckRes,
 	type ArticleDoneRes,
 	type ArticleGdocRes,
 	type ArticlePendingRes,
@@ -215,6 +217,17 @@ export function registerArticles(program: Command, cli: Cli): Command {
 		.action(async (articleId: number, options: { replace?: boolean }) => {
 			const res = await cli.client().post<ArticleGdocRes>(`content-writing/article/${articleId}/export-to-docs`, undefined, { replace: options.replace ? 'true' : undefined });
 			err(`${res.created ? 'exported' : options.replace ? 'replaced' : 'already exported'} article ${articleId} to ${res.folder_path}`);
+			out(res);
+		});
+
+	articles
+		.command('ai-check')
+		.description('Scan a finished article again with the Copyleaks AI detector and store the result. Costs Copyleaks credits: 1 for each 250 words')
+		.argument('<ID>', 'Article id', integer)
+		.action(async (articleId: number) => {
+			const res = await cli.client().post<ArticleAiCheckRes>(`content-writing/article/${articleId}/ai-check`);
+			if (res.ai_detection.status === 'done') cli.billed(1);
+			err(aiCheckLine(articleId, res.ai_detection));
 			out(res);
 		});
 
@@ -431,4 +444,15 @@ export function registerArticles(program: Command, cli: Cli): Command {
 		});
 
 	return articles;
+}
+
+const percent = (share: number) => `${Math.round(share * 100)}%`;
+
+/** One line for people: the share of words that read as AI, what it was before, and the phrases that weigh most. */
+export function aiCheckLine(articleId: number, detection: AiDetection): string {
+	if (detection.status !== 'done') return `article ${articleId}: AI check ${detection.status}: ${detection.error}`;
+	const before = detection.previous ? `, was ${percent(detection.previous.ai)}` : '';
+	const credits = detection.credits === null ? '' : `, ${detection.credits} credit${detection.credits === 1 ? '' : 's'}`;
+	const phrases = detection.phrases.slice(0, 3).map((phrase) => `"${phrase.text}"`);
+	return `article ${articleId}: ${percent(detection.ai)} AI, ${percent(detection.human)} human${before} (Copyleaks ${detection.model_version ?? 'detector'}${credits})${phrases.length > 0 ? `; most AI-like: ${phrases.join(', ')}` : ''}`;
 }

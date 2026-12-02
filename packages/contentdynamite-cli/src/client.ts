@@ -23,7 +23,9 @@ function describeDetail(text: string): string | null {
 		const detail = (JSON.parse(text) as { detail?: unknown }).detail;
 		if (typeof detail === 'string') return detail;
 		if (Array.isArray(detail)) return detail.map((item: { loc?: unknown[]; msg?: unknown }) => `${(item.loc ?? []).slice(1).join('.')}: ${item.msg}`).join('; ');
-		if (detail && typeof detail === 'object' && typeof (detail as { msg?: unknown }).msg === 'string') {
+		// Only the Google connect detail is reshaped; any other object (a landing page export gate's
+		// failure lists) prints in full.
+		if (detail && typeof detail === 'object' && 'authorize_url' in detail && typeof (detail as { msg?: unknown }).msg === 'string') {
 			const { msg, authorize_url: url } = detail as { msg: string; authorize_url?: unknown };
 			return typeof url === 'string' && url ? `${msg} Open this link to connect: ${url}` : msg;
 		}

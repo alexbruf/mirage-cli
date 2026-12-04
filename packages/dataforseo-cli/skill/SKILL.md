@@ -46,6 +46,8 @@ dfs keywords ranked example.com --limit 500 -o csv > ranked.csv
 ### serp — Google / YouTube SERPs
 ```bash
 dfs serp google organic "best running shoes" --advanced --device mobile
+dfs serp google organic "best running shoes" --resolve-poisoned-results false  # on by default; adds one SERP page to the cost
+dfs serp google organic "best running shoes" --resolve-goto-urls false  # on by default; real URLs instead of google.com/goto links, but a call can take up to 260s
 dfs serp google maps "coffee shops near soho london" --location "London,England,United Kingdom"
 dfs serp google news "anthropic claude" --depth 20
 dfs serp google images "minimalist desk setup"
@@ -126,6 +128,11 @@ dfs raw serp/google/organic/live/advanced \
 # JSON file (or stdin with -)
 echo '[{"keyword":"seo","location_code":2840,"language_code":"en"}]' \
   | dfs raw serp/google/organic/live/regular -f -
+
+# Batch (cheaper, up to 100 tasks). Google organic tasks get resolve_goto_urls and
+# resolve_poisoned_results by default; set either to false on a task to opt out.
+dfs raw serp/google/organic/task_post \
+  -d '[{"keyword":"seo","location_code":2840,"language_code":"en"},{"keyword":"sem","location_code":2840,"language_code":"en"}]'
 
 # Use the spec's example body verbatim — handy for checking an endpoint works
 dfs raw serp/google/organic/live/regular --example

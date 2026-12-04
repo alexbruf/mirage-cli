@@ -11,6 +11,7 @@ import {
 } from "../framework/index.ts";
 import { applyOutput, flagBool, flagStr, OUTPUT_OPTIONS, textOp } from "../framework/output.ts";
 import { call, get, type DfsResponse } from "../lib/client.ts";
+import { hasSerpDefaults, SERP_TIMEOUT_MS, withSerpDefaults } from "../lib/serp-defaults.ts";
 import { findEndpoint } from "../lib/spec.ts";
 
 const RESOURCE = "ram";
@@ -44,11 +45,16 @@ export const rawCmd: CommandDef = command({
     const ep = findEndpoint(path);
     const methodOverride = flagStr(opts, "method");
     const method = (methodOverride || ep?.method || "post").toLowerCase();
-    const body = await resolveBody(opts, ep?.example, texts.slice(1));
+    const input = await resolveBody(opts, ep?.example, texts.slice(1));
+    // `--example` promises the spec's body verbatim.
+    const body = flagBool(opts, "example") ? input : withSerpDefaults(path, input);
 
     let resp: DfsResponse;
     if (method === "get") resp = await get(path);
-    else resp = await call(path, body, { wrapAsTaskArray: !flagBool(opts, "no-wrap") });
+    else resp = await call(path, body, {
+      wrapAsTaskArray: !flagBool(opts, "no-wrap"),
+      timeoutMs: hasSerpDefaults(path) ? SERP_TIMEOUT_MS : undefined,
+    });
     return applyOutput(resp, opts);
   },
 });

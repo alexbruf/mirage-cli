@@ -61,7 +61,8 @@ export async function seogetsResource(): Promise<Resource> {
       "SEO Gets MCP CLI. Auth via SEOGETS_MCP_TOKEN env var. " +
       "Read subcommands: sites, perf, gsc, gsc-top, gsc-compare, discover, portfolio list|perf, changes, " +
       "pages, queries, groups, clusters, redirects list, setup status, indexing overview|status, tools, call. " +
-      "Commands marked [write] change data and need --allow-write; only use it when the user asked for the change. " +
+      "Commands marked [write], and `call` with any tool that is not get_* or list_*, change data and need " +
+      "--allow-write; only use it when the user asked for the change. " +
       "Use `seogets --help` for details.",
     async open() {},
     async close() {},

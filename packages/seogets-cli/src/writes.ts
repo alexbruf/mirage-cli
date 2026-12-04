@@ -108,8 +108,17 @@ function changeIsVisible(tool: string, args: Json, response: Json): boolean {
     }
     case "create_page_redirects": {
       const tracked = records(response.redirects);
-      return records(args.redirects).every((wanted) =>
-        tracked.some((row) => sameUrl(row.from, wanted.from) && sameUrl(row.to, wanted.to)),
+      const requested = records(args.redirects);
+      return (
+        requested.length > 0 &&
+        requested.every((wanted) =>
+          tracked.some(
+            (row) =>
+              sameUrl(row.from, wanted.from) &&
+              sameUrl(row.to, wanted.to) &&
+              row.start_date === wanted.start_date,
+          ),
+        )
       );
     }
     case "update_page_redirect": {

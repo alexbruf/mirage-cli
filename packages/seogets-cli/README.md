@@ -106,7 +106,8 @@ is not `get_*` or `list_*`.
 
 ```
 seogets --allow-write portfolio create "Clients" --sites example.com,example.org
-seogets --allow-write portfolio add-sites|remove-sites "Clients" example.net
+seogets --allow-write portfolio add-sites "Clients" example.net
+seogets --allow-write portfolio remove-sites "Clients" example.net
 seogets --allow-write portfolio delete "Clients"
 seogets --allow-write group create example.com Blog --filters '[{"operator":"contains","expression":"/blog/"}]'
 seogets --allow-write cluster update example.com Roofing --new-name Roofs --priority true

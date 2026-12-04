@@ -30,7 +30,7 @@ import {
   performanceWarnings,
   queryRows,
 } from "./site-data.ts";
-import { assertWriteAllowed } from "./writes.ts";
+import { assertWriteAllowed, isReadTool, writeFailure } from "./writes.ts";
 
 interface GscOpts extends OutputOpts {
   page?: number;
@@ -699,8 +699,10 @@ export function buildProgram(): Command {
     const globals = cmd.optsWithGlobals();
     assertWriteAllowed(tool, globals);
     const args = jsonArgs ? (JSON.parse(jsonArgs) as Record<string, unknown>) : {};
-    const result = await newClient(globals).callTool(tool, args);
-    writeObject(unwrapToolResult(result), opts);
+    const envelope = unwrapToolResult(await newClient(globals).callTool(tool, args));
+    const failure = isReadTool(tool) ? null : writeFailure(tool, args, envelope);
+    if (failure !== null) throw new Error(failure);
+    writeObject(envelope, opts);
   });
 
   return program;

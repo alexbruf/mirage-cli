@@ -152,7 +152,7 @@ describe("write commands", () => {
   });
 
   test("the raw call command is gated for anything that is not a read tool", async () => {
-    callTool.mockResolvedValue({});
+    callTool.mockResolvedValue({ changed: true });
     await expect(run(["call", "delete_portfolio", '{"portfolio":"P"}'])).rejects.toThrow(
       "--allow-write",
     );
@@ -160,6 +160,17 @@ describe("write commands", () => {
     await run(["call", "list_portfolios"]);
     await run(["call", "delete_portfolio", '{"portfolio":"P"}', "--allow-write"]);
     expect(callTool).toHaveBeenCalledTimes(2);
+  });
+
+  test("call reports a refused write as an error", async () => {
+    callTool.mockResolvedValue({ changed: false, note: "Portfolio was not found." });
+    await expect(
+      run(["--allow-write", "call", "delete_portfolio", '{"portfolio":"P"}']),
+    ).rejects.toThrow("Portfolio was not found.");
+  });
+
+  test("an empty redirect list is not a success", () => {
+    expect(writeFailure("create_page_redirects", { redirects: [] }, { redirects: [] })).not.toBeNull();
   });
 
   test("unknown tools count as writes", () => {

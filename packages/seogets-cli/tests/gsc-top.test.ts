@@ -51,6 +51,11 @@ describe("SEO Gets GSC payload normalization", () => {
     ]);
   });
 
+  test("a successful response with no data field is an empty result, not an error", () => {
+    const page = normalizeGscPage({ property: "sc-domain:example.com", note: "No rows." });
+    expect(page.rows).toEqual([]);
+  });
+
   test("rejects unsupported non-tabular payloads instead of silently returning no rows", () => {
     expect(() => normalizeGscPage({ data: "not a table" })).toThrow("unsupported payload");
   });
@@ -105,6 +110,7 @@ describe("gscTopBy", () => {
       end_date: "2026-07-12",
       dimensions: ["query"],
       metrics: ["clicks", "impressions", "ctr", "position"],
+      row_limit: SERVER_ROW_CAP,
       branded_queries: false,
     });
     expect(Object.prototype.hasOwnProperty.call(pager.calls[0], "property")).toBe(true);

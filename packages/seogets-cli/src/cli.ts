@@ -7,6 +7,16 @@ import {
   type GscDimension,
   type GscMetric,
 } from "./gsc-top.ts";
+import {
+  addFormatFlags,
+  coerceBoolean,
+  newClient,
+  splitList,
+  warn,
+  writeOutputOrRaw,
+  type RawOpts,
+} from "./cli-shared.ts";
+import { addManageCommands, addPortfolioWrites } from "./manage.ts";
 import { McpClient, PERFORMANCE_TOOL, unwrapToolResult } from "./mcp.ts";
 import { writeObject, writeOutput, type OutputOpts } from "./output.ts";
 import {
@@ -19,10 +29,7 @@ import {
   performanceWarnings,
   queryRows,
 } from "./site-data.ts";
-
-function newClient(globals: { token?: string; url?: string }): McpClient {
-  return new McpClient({ token: globals.token, url: globals.url });
-}
+import { assertWriteAllowed } from "./writes.ts";
 
 interface GscOpts extends OutputOpts {
   page?: number;
@@ -30,12 +37,16 @@ interface GscOpts extends OutputOpts {
   filters?: string;
   brandedQueries?: boolean;
   metrics?: string;
+  source?: string;
+  rowLimit?: number;
 }
 
 interface PerfOpts extends OutputOpts {
   metrics?: string;
   filters?: string;
   brandedQueries?: boolean;
+  source?: string;
+  rowLimit?: number;
   raw?: boolean;
 }
 
@@ -43,6 +54,7 @@ interface ListPageOpts extends OutputOpts {
   page: number;
   pageSize: number;
   all?: boolean;
+  source?: string;
   raw?: boolean;
 }
 
@@ -54,10 +66,6 @@ interface ChangesOpts extends OutputOpts {
   group?: string;
   priorityOnly?: boolean;
   diff?: boolean;
-  raw?: boolean;
-}
-
-interface RawOpts extends OutputOpts {
   raw?: boolean;
 }
 
@@ -86,12 +94,6 @@ interface GscCompareOpts extends GscOpts {
   maxPages?: number;
 }
 
-function coerceBoolean(value: string): boolean {
-  if (value === "true") return true;
-  if (value === "false") return false;
-  throw new Error("value must be 'true' or 'false'");
-}
-
 function parsePositiveInteger(value: string): number {
   const parsed = Number.parseInt(value, 10);
   if (!Number.isFinite(parsed) || parsed < 1) throw new Error("value must be a positive integer");
@@ -105,12 +107,6 @@ function parseFilters(value?: string): Record<string, unknown> | undefined {
     throw new Error("--filters must be a JSON object");
   }
   return parsed as Record<string, unknown>;
-}
-
-function splitList(value?: string): string[] | undefined {
-  if (!value) return undefined;
-  const items = value.split(",").map((item) => item.trim()).filter(Boolean);
-  return items.length > 0 ? items : undefined;
 }
 
 /**
@@ -131,13 +127,21 @@ function applyFilters(args: Record<string, unknown>, value?: string): void {
   Object.assign(args, parsed);
 }
 
-function writeOutputOrRaw(envelope: unknown, rows: unknown[], opts: RawOpts): void {
-  if (opts.raw) writeObject(envelope, opts);
-  else writeOutput(rows, opts);
+function addSourceFlag<T extends Command>(cmd: T): T {
+  return cmd.addOption(
+    new Option(
+      "--source <engine>",
+      "search engine: google (default) or bing, for sites linked to Bing in SEO Gets",
+    ).choices(["google", "bing"]),
+  ) as T;
 }
 
-function warn(lines: string[]): void {
-  for (const line of lines) console.error(`# ${line}`);
+function addRowLimitFlag<T extends Command>(cmd: T, groupings: string): T {
+  return cmd.option(
+    "--row-limit <n>",
+    `max rows when grouping by ${groupings}, top rows by clicks (server default 1000, max 50000)`,
+    parsePositiveInteger,
+  ) as T;
 }
 
 function performanceArgs(
@@ -153,6 +157,8 @@ function performanceArgs(
   const metrics = splitList(opts.metrics);
   if (metrics) args.metrics = metrics;
   if (opts.brandedQueries !== undefined) args.branded_queries = opts.brandedQueries;
+  if (opts.source) args.source = opts.source;
+  if (opts.rowLimit !== undefined) args.row_limit = opts.rowLimit;
   applyFilters(args, opts.filters);
   return args;
 }
@@ -168,7 +174,7 @@ function writePerformance(result: unknown, opts: PerfOpts): void {
 }
 
 function addPerfFlags<T extends Command>(cmd: T): T {
-  return cmd
+  return addSourceFlag(cmd)
     .option(
       "--metrics <list>",
       "comma-separated metrics: clicks,impressions,ctr,position (search) and " +
@@ -188,7 +194,7 @@ function addPerfFlags<T extends Command>(cmd: T): T {
 }
 
 function addListPageFlags<T extends Command>(cmd: T): T {
-  return cmd
+  return addSourceFlag(cmd)
     .option("--page <n>", "page number (1-based)", parsePositiveInteger, 1)
     .option("--page-size <n>", "rows per page", parsePositiveInteger, 1000)
     .option("--all", "fetch every page from --page on until the server reports no more")
@@ -204,7 +210,12 @@ async function runListPages<T>(
 ): Promise<void> {
   const fetchPage = async (page: number) =>
     unwrapToolResult(
-      await client.callTool(tool, { property, page, page_size: opts.pageSize }),
+      await client.callTool(tool, {
+        property,
+        page,
+        page_size: opts.pageSize,
+        ...(opts.source ? { source: opts.source } : {}),
+      }),
     );
   if (opts.raw) {
     writeObject(await fetchPage(opts.page), opts);
@@ -223,16 +234,6 @@ async function runListPages<T>(
   writeOutput(toRows(envelope), opts);
 }
 
-function addFormatFlags<T extends Command>(cmd: T): T {
-  return cmd
-    .addOption(
-      new Option("-f, --format <fmt>", "output format")
-        .choices(["ascii", "json", "csv", "markdown", "ndjson"])
-        .default("ascii"),
-    )
-    .option("-o, --output <file>", "write to file instead of stdout") as T;
-}
-
 export function buildProgram(): Command {
   const program = new Command();
   program
@@ -240,12 +241,13 @@ export function buildProgram(): Command {
     .description(
       "CLI for the SEO Gets MCP — list GSC properties, pull GSC and GA4 performance " +
         "for sites and portfolios, list pages, queries, content changes, content groups " +
-        "and topic clusters, and inspect indexing status. " +
+        "and topic clusters, and inspect indexing status. Commands marked [write] need --allow-write. " +
         "Speaks JSON-RPC 2.0 to https://app.seogets.com/mcp.",
     )
     .version(packageJson.version)
     .option("--token <token>", "MCP bearer token (defaults to SEOGETS_MCP_TOKEN env)")
-    .option("--url <url>", "MCP endpoint URL (defaults to SEOGETS_MCP_URL or https://app.seogets.com/mcp)");
+    .option("--url <url>", "MCP endpoint URL (defaults to SEOGETS_MCP_URL or https://app.seogets.com/mcp)")
+    .option("--allow-write", "permit commands marked [write], which change data in SEO Gets");
 
   // ── tools (raw introspection) ──────────────────────────────────────
   addFormatFlags(program.command("tools").description("List MCP tools available to this token"))
@@ -268,7 +270,7 @@ export function buildProgram(): Command {
   });
 
   // ── gsc ────────────────────────────────────────────────────────────
-  addFormatFlags(
+  const gsc = addFormatFlags(
     program
       .command("gsc <site> <start_date> <end_date> [dimensions]")
       .description(
@@ -301,7 +303,8 @@ export function buildProgram(): Command {
         "extra JSON to merge into arguments; the server rejects unknown keys, " +
           "so only schema fields work (e.g. '{\"filters\":[...]}')",
       ),
-  ).action(
+  );
+  addRowLimitFlag(addSourceFlag(gsc), "query or page").action(
     async (
       site: string,
       start: string,
@@ -314,7 +317,7 @@ export function buildProgram(): Command {
       if (opts.page !== undefined || opts.pageSize !== undefined) {
         console.error(
           "# warning: --page/--page-size are deprecated and ignored; " +
-            "get_site_performance returns the whole window in one response",
+            "use --row-limit to get more than 1000 query or page rows",
         );
       }
       const args: Record<string, unknown> = {
@@ -326,6 +329,8 @@ export function buildProgram(): Command {
       const metrics = splitList(opts.metrics);
       if (metrics) args.metrics = metrics;
       if (opts.brandedQueries !== undefined) args.branded_queries = opts.brandedQueries;
+      if (opts.source) args.source = opts.source;
+      if (opts.rowLimit !== undefined) args.row_limit = opts.rowLimit;
       if (opts.filters) Object.assign(args, JSON.parse(opts.filters));
       const result = await newClient(globals).callTool(PERFORMANCE_TOOL, args);
       writeObject(unwrapToolResult(result), opts);
@@ -333,7 +338,7 @@ export function buildProgram(): Command {
   );
 
   // ── perf (GSC + GA4) ───────────────────────────────────────────────
-  addFormatFlags(
+  const perf = addFormatFlags(
     addPerfFlags(
       program
         .command("perf <site> <start_date> <end_date> [dimensions]")
@@ -344,7 +349,8 @@ export function buildProgram(): Command {
             "GA4 has no query dimension, so query rows carry search metrics only.",
         ),
     ),
-  ).action(
+  );
+  addRowLimitFlag(perf, "query or page").action(
     async (
       site: string,
       start: string,
@@ -355,6 +361,37 @@ export function buildProgram(): Command {
     ) => {
       const args = performanceArgs({ property: site }, start, end, dims, opts);
       const result = await newClient(cmd.optsWithGlobals()).callTool(PERFORMANCE_TOOL, args);
+      writePerformance(result, opts);
+    },
+  );
+
+  // ── discover ───────────────────────────────────────────────────────
+  const discover = addFormatFlags(
+    program
+      .command("discover <site> <start_date> <end_date> [dimensions]")
+      .description(
+        "Google Discover clicks, impressions and CTR (MCP: get_discover_performance). " +
+          "<dimensions> is a comma-separated subset of date,page,country,contentGroup. " +
+          "Limited to the last 16 months.",
+      )
+      .option("--metrics <list>", "comma-separated metrics: clicks,impressions,ctr (default all)")
+      .option("--filters <json>", "JSON array of filters on page or country")
+      .option("--raw", "emit the upstream envelope instead of typed rows"),
+  );
+  addRowLimitFlag(discover, "page").action(
+    async (
+      site: string,
+      start: string,
+      end: string,
+      dims: string | undefined,
+      opts: PerfOpts,
+      cmd: Command,
+    ) => {
+      const args = performanceArgs({ property: site }, start, end, dims, opts);
+      const result = await newClient(cmd.optsWithGlobals()).callTool(
+        "get_discover_performance",
+        args,
+      );
       writePerformance(result, opts);
     },
   );
@@ -403,6 +440,8 @@ export function buildProgram(): Command {
       writePerformance(result, opts);
     },
   );
+
+  addPortfolioWrites(portfolio);
 
   // ── changes ────────────────────────────────────────────────────────
   addFormatFlags(
@@ -495,7 +534,7 @@ export function buildProgram(): Command {
   });
 
   // ── gsc-top ────────────────────────────────────────────────────────
-  addFormatFlags(
+  const gscTop = addFormatFlags(
     program
       .command("gsc-top <site> <start_date> <end_date>")
       .description("True top-N GSC rows from the full single-response window")
@@ -520,7 +559,8 @@ export function buildProgram(): Command {
       .option("--filters <json>", "extra get_site_performance arguments as JSON")
       .option("--rows-only", "emit only the dimension and selected metric", true)
       .option("--no-rows-only", "emit complete upstream rows"),
-  ).action(async (site: string, start: string, end: string, opts: GscTopOpts, cmd: Command) => {
+  );
+  addSourceFlag(gscTop).action(async (site: string, start: string, end: string, opts: GscTopOpts, cmd: Command) => {
     const result = await gscTopBy(newClient(cmd.optsWithGlobals()), {
       site,
       startDate: start,
@@ -529,6 +569,7 @@ export function buildProgram(): Command {
       metric: opts.by,
       limit: opts.limit,
       brandedQueries: opts.brandedQueries,
+      source: opts.source,
       filters: parseFilters(opts.filters),
     });
     if (result.truncatedByCap) {
@@ -543,7 +584,7 @@ export function buildProgram(): Command {
   });
 
   // ── gsc-compare ────────────────────────────────────────────────────
-  addFormatFlags(
+  const compare = addFormatFlags(
     program
       .command("gsc-compare <site>")
       .description("Compare one exact GSC query across two windows")
@@ -569,7 +610,8 @@ export function buildProgram(): Command {
       )
       .option("--branded-queries <bool>", "server-side branded query filter", coerceBoolean)
       .option("--filters <json>", "extra get_site_performance arguments as JSON"),
-  ).action(async (site: string, opts: GscCompareOpts, cmd: Command) => {
+  );
+  addSourceFlag(compare).action(async (site: string, opts: GscCompareOpts, cmd: Command) => {
     const result = await gscCompare(newClient(cmd.optsWithGlobals()), {
       site,
       query: opts.query,
@@ -579,6 +621,7 @@ export function buildProgram(): Command {
       compareEnd: opts.compareEnd,
       metric: opts.metric,
       brandedQueries: opts.brandedQueries,
+      source: opts.source,
       filters: parseFilters(opts.filters),
     });
     if (result.truncated) {
@@ -631,13 +674,19 @@ export function buildProgram(): Command {
     writeObject(unwrapToolResult(result), opts);
   });
 
+  addManageCommands(program);
+
   // ── call (raw escape hatch) ────────────────────────────────────────
   addFormatFlags(
     program
       .command("call <tool> [json_args]")
-      .description("Call any MCP tool by name with raw JSON arguments"),
+      .description(
+        "Call any MCP tool by name with raw JSON arguments. " +
+          "Tools that are not get_* or list_* need --allow-write",
+      ),
   ).action(async (tool: string, jsonArgs: string | undefined, opts: OutputOpts, cmd: Command) => {
     const globals = cmd.optsWithGlobals();
+    assertWriteAllowed(tool, globals);
     const args = jsonArgs ? (JSON.parse(jsonArgs) as Record<string, unknown>) : {};
     const result = await newClient(globals).callTool(tool, args);
     writeObject(unwrapToolResult(result), opts);

@@ -213,11 +213,24 @@ function rowsFromUnknown(value: unknown, seen = new Set<unknown>()): GscRow[] | 
   return null;
 }
 
+/** The boilerplate instruction SEO Gets appends to every performance note. */
+const BOILERPLATE_NOTE = "Use only the data included in the response";
+
+/** The part of a performance note that is specific to this response, or "". */
+export function specificNote(envelope: Record<string, unknown>): string {
+  if (typeof envelope.note !== "string") return "";
+  const cut = envelope.note.indexOf(BOILERPLATE_NOTE);
+  return (cut === -1 ? envelope.note : envelope.note.slice(0, cut)).trim();
+}
+
 export function normalizeGscPage(value: unknown): GscPage {
   const envelope = asRecord(value) ?? {};
   const rows = rowsFromUnknown(value);
-  // A query that matches nothing echoes its target and leaves `data` out.
+  // A query that matches nothing echoes its target and leaves `data` out. So
+  // does a notice explaining why there is no data, which must not read as zero.
   if (rows === null && !("data" in envelope) && (envelope.property || envelope.portfolio)) {
+    const note = specificNote(envelope);
+    if (note && !/^No .*\bdata\b/i.test(note)) throw new Error(note);
     return { rows: [], envelope };
   }
   if (rows === null) {
@@ -385,7 +398,7 @@ function requestArgs(
 
 /** Whether a response filled the row limit it asked for, so more rows may exist. */
 function hitRowLimit(args: GscPageArgs, rows: GscRow[]): boolean {
-  return rows.length >= Number(args.row_limit ?? SERVER_ROW_CAP);
+  return rows.length >= Math.min(Number(args.row_limit ?? SERVER_ROW_CAP), SERVER_ROW_CAP);
 }
 
 export async function gscTopBy(client: GscPager, params: GscTopParams): Promise<GscTopResult> {

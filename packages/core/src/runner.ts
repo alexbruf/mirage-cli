@@ -454,6 +454,7 @@ export function streamCommander(
         exitCode = e.exitCode ?? 1;
       } else {
         error = e;
+        exitCode = 1;
       }
     } finally {
       await outWriter.close().catch(() => {});
@@ -628,8 +629,12 @@ export function toMirageCommandFn(
           cache: [],
         };
 
-    // Stderr pump — purely a drain bridge.
-    void pipe(stream.stderr, outStderr.writable);
+    // Stderr pump — a drain bridge that ends with the message of any error the
+    // action threw. A standalone CLI's bin prints that; here nobody else will.
+    const thrown = stream.done.then(({ error }) =>
+      error == null ? null : ENC.encode(`error: ${error instanceof Error ? error.message : String(error)}\n`),
+    );
+    void pipe(stream.stderr, outStderr.writable, thrown);
 
     // Stdout pump — additionally awaits `done` before closing.
     void (async () => {
@@ -655,6 +660,7 @@ export function toMirageCommandFn(
 async function pipe(
   src: ReadableStream<Uint8Array>,
   dst: WritableStream<Uint8Array>,
+  tail: Promise<Uint8Array | null>,
 ): Promise<void> {
   const reader = src.getReader();
   const writer = dst.getWriter();
@@ -664,6 +670,8 @@ async function pipe(
       if (done) break;
       if (value) await writer.write(value);
     }
+    const last = await tail;
+    if (last) await writer.write(last);
   } finally {
     await writer.close().catch(() => {});
   }

@@ -6,6 +6,7 @@ import {
   gscTopBy,
   type GscDimension,
   type GscMetric,
+  type GscPager,
 } from "./gsc-top.ts";
 import {
   addFormatFlags,
@@ -95,9 +96,8 @@ interface GscCompareOpts extends GscOpts {
 }
 
 function parsePositiveInteger(value: string): number {
-  const parsed = Number.parseInt(value, 10);
-  if (!Number.isFinite(parsed) || parsed < 1) throw new Error("value must be a positive integer");
-  return parsed;
+  if (!/^0*[1-9]\d*$/.test(value)) throw new Error("value must be a positive integer, digits only");
+  return Number(value);
 }
 
 function parseFilters(value?: string): Record<string, unknown> | undefined {
@@ -142,6 +142,17 @@ function addRowLimitFlag<T extends Command>(cmd: T, groupings: string): T {
     `max rows when grouping by ${groupings}, top rows by clicks (server default 1000, max 50000)`,
     parsePositiveInteger,
   ) as T;
+}
+
+/** A pager that shows the server's notes on stderr, e.g. why rows are missing. */
+function notedPager(client: McpClient): GscPager {
+  return {
+    async getGscPage(args) {
+      const page = await client.getGscPage(args);
+      warn(performanceWarnings(page.envelope));
+      return page;
+    },
+  };
 }
 
 function performanceArgs(
@@ -561,7 +572,7 @@ export function buildProgram(): Command {
       .option("--no-rows-only", "emit complete upstream rows"),
   );
   addSourceFlag(gscTop).action(async (site: string, start: string, end: string, opts: GscTopOpts, cmd: Command) => {
-    const result = await gscTopBy(newClient(cmd.optsWithGlobals()), {
+    const result = await gscTopBy(notedPager(newClient(cmd.optsWithGlobals())), {
       site,
       startDate: start,
       endDate: end,
@@ -612,7 +623,7 @@ export function buildProgram(): Command {
       .option("--filters <json>", "extra get_site_performance arguments as JSON"),
   );
   addSourceFlag(compare).action(async (site: string, opts: GscCompareOpts, cmd: Command) => {
-    const result = await gscCompare(newClient(cmd.optsWithGlobals()), {
+    const result = await gscCompare(notedPager(newClient(cmd.optsWithGlobals())), {
       site,
       query: opts.query,
       currentStart: opts.currentStart,

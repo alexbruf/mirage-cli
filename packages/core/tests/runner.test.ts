@@ -217,6 +217,26 @@ describe("toMirageCommandFn", () => {
     expect(io.writes).toEqual({});
   });
 
+  test("an action that throws exits 1 with its message on stderr", async () => {
+    const program = new Command();
+    program.command("boom").action(async () => {
+      process.stderr.write("working\n");
+      throw new Error("refused by server");
+    });
+    const [stdout, io] = await toMirageCommandFn(program)(null, [], ["boom"], { stdin: null });
+    const [out, err] = await Promise.all([
+      new Response(stdout as unknown as ReadableStream).text(),
+      new Response(io.stderr as unknown as ReadableStream).text(),
+    ]);
+    expect(out).toBe("");
+    expect(err).toBe("working\nerror: refused by server\n");
+    expect(io.exitCode).toBe(1);
+
+    const direct = await runCommander(program, ["boom"]);
+    expect(direct.exitCode).toBe(1);
+    expect((direct.error as Error).message).toBe("refused by server");
+  });
+
   // Feature: bare command name (no subcommand) should default to --help so
   // agents calling e.g. `bash 'pulse'` see something useful on stdout instead
   // of an empty exit-1 from commander's "missing command" path.

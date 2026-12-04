@@ -44,8 +44,27 @@ function sameUrl(left: unknown, right: unknown): boolean {
  * deleting something that never existed. Quoted names are ignored.
  */
 function noteRefuses(response: Json): boolean {
-  const note = String(response.note ?? "").replace(/"[^"]*"/g, "");
-  return /\bnot found\b|^No .+ was found|^0 redirects\b|already exists/i.test(note);
+  return /\bnot found\b|^No .+ was found|^0 redirects\b|already exists/i.test(unquotedNote(response));
+}
+
+function unquotedNote(response: Json): string {
+  return String(response.note ?? "").replace(/"[^"]*"/g, "");
+}
+
+const trimmed = (value: unknown) => String(value ?? "").trim();
+
+function sameFilters(left: unknown, right: unknown): boolean {
+  const key = (filters: unknown) =>
+    JSON.stringify(records(filters).map((f) => [trimmed(f.operator), trimmed(f.expression)]).sort());
+  return key(left) === key(right);
+}
+
+/** Whether a listed group or cluster has every field the write asked for. */
+function matchesSegment(item: Json, args: Json): boolean {
+  return (
+    (args.filters === undefined || sameFilters(item.filters, args.filters)) &&
+    (args.is_priority === undefined || item.is_priority === args.is_priority)
+  );
 }
 
 function changeIsVisible(tool: string, args: Json, response: Json): boolean {
@@ -64,14 +83,29 @@ function changeIsVisible(tool: string, args: Json, response: Json): boolean {
     case "create_topic_cluster":
     case "update_topic_cluster":
     case "delete_topic_cluster": {
-      const name = args.new_name ?? args.group_name ?? args.cluster_name;
-      const items = records(response.content_groups ?? response.topic_clusters);
-      const expected = !tool.startsWith("delete_");
-      return items.some((item) => item.name === name) === expected && !noteRefuses(response);
+      const name = trimmed(args.new_name ?? args.group_name ?? args.cluster_name);
+      const item = records(response.content_groups ?? response.topic_clusters).find(
+        (candidate) => trimmed(candidate.name) === name,
+      );
+      if (noteRefuses(response)) return false;
+      return tool.startsWith("delete_") ? !item : item !== undefined && matchesSegment(item, args);
     }
-    case "delete_site_annotation":
-    case "delete_page_redirects":
-      return !noteRefuses(response);
+    case "delete_site_annotation": {
+      // The response lists nothing to check, so any note has to say it was deleted.
+      const note = unquotedNote(response);
+      return !note || (/\b(deleted|removed)\b/i.test(note) && !/\b(not|cannot)\b|n't\b/i.test(note));
+    }
+    case "delete_page_redirects": {
+      const ids = Array.isArray(args.ids) ? args.ids : [];
+      const from = Array.isArray(args.from) ? args.from : [];
+      const remains = (row: Json) =>
+        ids.includes(row.id) || from.some((url) => sameUrl(row.from, url));
+      return (
+        Array.isArray(response.redirects) &&
+        !records(response.redirects).some(remains) &&
+        !noteRefuses(response)
+      );
+    }
     case "create_page_redirects": {
       const tracked = records(response.redirects);
       return records(args.redirects).every((wanted) =>
@@ -89,7 +123,7 @@ function changeIsVisible(tool: string, args: Json, response: Json): boolean {
       );
     }
     case "setup_property":
-      return response.status !== "error";
+      return response.status === "done" || response.status === "running";
     case "prioritize_property_groups":
       return [response.priority_content_groups, response.priority_topic_clusters].some(
         (names) => Array.isArray(names) && names.length > 0,
@@ -105,5 +139,5 @@ export function writeFailure(tool: string, args: Json, envelope: unknown): strin
   if (changeIsVisible(tool, args, response)) return null;
   return typeof response.note === "string" && response.note
     ? response.note
-    : `${tool} did not change anything`;
+    : `${tool}: the server's response does not show the change; check before retrying`;
 }

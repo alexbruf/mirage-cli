@@ -51,13 +51,13 @@ const WRITES: [string[], string, Record<string, unknown>, Record<string, unknown
     ["group", "create", SITE, "Blog", "--filters", FILTERS],
     "create_content_group",
     { property: SITE, group_name: "Blog", filters: JSON.parse(FILTERS) },
-    { property: SITE, content_groups: [{ name: "Blog" }] },
+    { property: SITE, content_groups: [{ name: "Blog", filters: JSON.parse(FILTERS) }] },
   ],
   [
     ["group", "update", SITE, "Blog", "--new-name", "News", "--priority", "false"],
     "update_content_group",
     { property: SITE, group_name: "Blog", new_name: "News", is_priority: false },
-    { property: SITE, content_groups: [{ name: "News" }] },
+    { property: SITE, content_groups: [{ name: "News", is_priority: false }] },
   ],
   [
     ["group", "delete", SITE, "Blog"],
@@ -69,13 +69,16 @@ const WRITES: [string[], string, Record<string, unknown>, Record<string, unknown
     ["cluster", "create", SITE, "Roof", "--filters", FILTERS, "--priority", "true"],
     "create_topic_cluster",
     { property: SITE, cluster_name: "Roof", filters: JSON.parse(FILTERS), is_priority: true },
-    { property: SITE, topic_clusters: [{ name: "Roof" }] },
+    {
+      property: SITE,
+      topic_clusters: [{ name: "Roof", filters: JSON.parse(FILTERS), is_priority: true }],
+    },
   ],
   [
     ["cluster", "update", SITE, "Roof", "--filters", FILTERS],
     "update_topic_cluster",
     { property: SITE, cluster_name: "Roof", filters: JSON.parse(FILTERS) },
-    { property: SITE, topic_clusters: [{ name: "Roof" }] },
+    { property: SITE, topic_clusters: [{ name: "Roof", filters: JSON.parse(FILTERS) }] },
   ],
   [
     ["cluster", "delete", SITE, "Roof"],
@@ -201,6 +204,28 @@ describe("writes the server refuses inside a normal result", () => {
     });
   }
 
+  test("unfamiliar refusals are still failures", () => {
+    const note = "Viewers cannot change this site.";
+    const group = { name: "Blog", filters: [], is_priority: false };
+    const cases: [string, Record<string, unknown>, Record<string, unknown>][] = [
+      ["update_content_group", { group_name: "Blog", is_priority: true }, { content_groups: [group] }],
+      ["update_content_group", { group_name: "Blog", filters: JSON.parse(FILTERS) }, { content_groups: [group] }],
+      ["delete_content_group", { group_name: "Blog" }, { content_groups: [group] }],
+      ["delete_site_annotation", { annotation_id: "1" }, {}],
+      ["delete_page_redirects", { ids: ["r1"] }, { redirects: [{ id: "r1" }] }],
+      ["setup_property", {}, {}],
+    ];
+    for (const [tool, args, response] of cases) {
+      expect(writeFailure(tool, args, { property: SITE, note, ...response })).toBe(note);
+    }
+  });
+
+  test("a name the server trimmed still counts as saved", () => {
+    expect(
+      writeFailure("create_content_group", { group_name: "Blog " }, { content_groups: [{ name: "Blog" }] }),
+    ).toBeNull();
+  });
+
   test("a partial success is not a failure", () => {
     expect(
       writeFailure(
@@ -209,6 +234,24 @@ describe("writes the server refuses inside a normal result", () => {
         { changed: true, skipped_properties: ["b.com"], note: "b.com was not found." },
       ),
     ).toBeNull();
+  });
+});
+
+describe("annotation scope", () => {
+  const create = ["--allow-write", "annotation", "create", SITE, "2026-11-01", "T"];
+
+  test("an empty --urls or --group is an error, not a site-wide annotation", async () => {
+    await expect(run([...create, "--urls", ""])).rejects.toThrow("cannot be empty");
+    await expect(run([...create, "--group", ""])).rejects.toThrow("cannot be empty");
+    expect(callTool).not.toHaveBeenCalled();
+  });
+
+  test("--urls keeps commas inside a URL", async () => {
+    callTool.mockResolvedValue({ property: SITE, annotation: { id: "1" } });
+    await run([...create, "--urls", "https://e.com/a,b, https://e.com/c"]);
+    expect(callTool.mock.calls[0]?.[1]).toMatchObject({
+      target_urls: ["https://e.com/a,b", "https://e.com/c"],
+    });
   });
 });
 
@@ -236,6 +279,14 @@ describe("new read options", () => {
     callTool.mockResolvedValue({ data: "", property: SITE });
     await run(["perf", SITE, ...WINDOW, "query", "--row-limit", "5000", "--source", "bing"]);
     expect(callTool.mock.calls[0]?.[1]).toMatchObject({ row_limit: 5000, source: "bing" });
+  });
+
+  test("--row-limit rejects values it would misread", async () => {
+    for (const value of ["5,000", "5k", "0"]) {
+      await expect(run(["perf", SITE, ...WINDOW, "query", "--row-limit", value])).rejects.toThrow(
+        "digits only",
+      );
+    }
   });
 
   test("discover works without --allow-write", async () => {

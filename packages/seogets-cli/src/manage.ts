@@ -170,12 +170,19 @@ interface AnnotationOpts extends OutputOpts {
 }
 
 function annotationTarget(opts: AnnotationOpts): Args {
-  const urls = splitList(opts.urls);
-  if ([urls, opts.group, opts.allPages].filter(Boolean).length > 1) {
+  if ([opts.urls, opts.group, opts.allPages].filter((value) => value !== undefined).length > 1) {
     throw new Error("use only one of --urls, --group and --all-pages");
   }
-  if (urls) return { target: "pages", target_urls: urls };
-  if (opts.group) return { target: "group", target_group: opts.group };
+  // An empty value (say, an unset shell variable) must not widen the scope to every page.
+  if (opts.urls?.trim() === "" || opts.group?.trim() === "") {
+    throw new Error("--urls and --group cannot be empty");
+  }
+  if (opts.urls !== undefined) {
+    // URLs may contain commas, so only split where the next URL starts.
+    const urls = opts.urls.split(/,(?=\s*https?:\/\/)/i).map((url) => url.trim());
+    return { target: "pages", target_urls: urls };
+  }
+  if (opts.group !== undefined) return { target: "group", target_group: opts.group };
   return opts.allPages ? { target: "all" } : {};
 }
 

@@ -1,5 +1,5 @@
 ---
-"@mirage-cli/dataforseo-cli": minor
+"@mirage-cli/dataforseo-cli": patch
 ---
 
 Google SERP calls now turn on two DataForSEO fixes by default:

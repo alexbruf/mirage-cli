@@ -53,6 +53,8 @@ export interface GscPageArgs {
   /** @deprecated the performance tool rejects pagination params; never sent. */
   page_size?: number;
   branded_queries?: boolean;
+  row_limit?: number;
+  source?: string;
   [key: string]: unknown;
 }
 
@@ -77,6 +79,8 @@ export interface GscTopParams {
   /** @deprecated the server no longer paginates; ignored. */
   maxPages?: number;
   brandedQueries?: boolean;
+  /** Search engine: google (default) or bing. */
+  source?: string;
   filters?: Record<string, unknown>;
 }
 
@@ -100,6 +104,8 @@ export interface GscCompareParams {
   /** @deprecated the server no longer paginates; ignored. */
   maxPages?: number;
   brandedQueries?: boolean;
+  /** Search engine: google (default) or bing. */
+  source?: string;
   filters?: Record<string, unknown>;
 }
 
@@ -116,9 +122,10 @@ export interface GscCompareResult {
 }
 
 /**
- * get_site_performance returns the whole window in one response, capped at
- * this many rows (observed server behavior). A response exactly at the cap
- * is almost certainly truncated, and there is no way to fetch the rest.
+ * The most rows `get_site_performance` returns for a query or page grouping.
+ * Without `row_limit` the server sends only the top 1000 by clicks, so ranking
+ * and lookups must ask for this many. A response exactly at the cap is almost
+ * certainly truncated, and there is no way to fetch the rest.
  */
 export const SERVER_ROW_CAP = 50_000;
 
@@ -206,9 +213,26 @@ function rowsFromUnknown(value: unknown, seen = new Set<unknown>()): GscRow[] | 
   return null;
 }
 
+/** The boilerplate instruction SEO Gets appends to every performance note. */
+const BOILERPLATE_NOTE = "Use only the data included in the response";
+
+/** The part of a performance note that is specific to this response, or "". */
+export function specificNote(envelope: Record<string, unknown>): string {
+  if (typeof envelope.note !== "string") return "";
+  const cut = envelope.note.indexOf(BOILERPLATE_NOTE);
+  return (cut === -1 ? envelope.note : envelope.note.slice(0, cut)).trim();
+}
+
 export function normalizeGscPage(value: unknown): GscPage {
   const envelope = asRecord(value) ?? {};
   const rows = rowsFromUnknown(value);
+  // A query that matches nothing echoes its target and leaves `data` out. So
+  // does a notice explaining why there is no data, which must not read as zero.
+  if (rows === null && !("data" in envelope) && (envelope.property || envelope.portfolio)) {
+    const note = specificNote(envelope);
+    if (note && !/^No .*\bdata\b/i.test(note)) throw new Error(note);
+    return { rows: [], envelope };
+  }
   if (rows === null) {
     throw new Error(
       "SEO Gets get_site_performance returned an unsupported payload. Expected rows or TSV text under data.",
@@ -354,7 +378,10 @@ function positiveInteger(value: number | undefined, fallback: number): number {
 }
 
 function requestArgs(
-  params: Pick<GscTopParams, "site" | "startDate" | "endDate" | "dimension" | "brandedQueries" | "filters">,
+  params: Pick<
+    GscTopParams,
+    "site" | "startDate" | "endDate" | "dimension" | "brandedQueries" | "source" | "filters"
+  >,
 ): GscPageArgs {
   return {
     property: params.site,
@@ -362,9 +389,16 @@ function requestArgs(
     end_date: params.endDate,
     dimensions: [params.dimension],
     metrics: [...SEARCH_METRICS],
+    row_limit: SERVER_ROW_CAP,
+    ...(params.source ? { source: params.source } : {}),
     ...(params.brandedQueries !== undefined ? { branded_queries: params.brandedQueries } : {}),
     ...(params.filters ?? {}),
   };
+}
+
+/** Whether a response filled the row limit it asked for, so more rows may exist. */
+function hitRowLimit(args: GscPageArgs, rows: GscRow[]): boolean {
+  return rows.length >= Math.min(Number(args.row_limit ?? SERVER_ROW_CAP), SERVER_ROW_CAP);
 }
 
 export async function gscTopBy(client: GscPager, params: GscTopParams): Promise<GscTopResult> {
@@ -372,7 +406,8 @@ export async function gscTopBy(client: GscPager, params: GscTopParams): Promise<
   const top = new BoundedMinHeap<GscRow>(limit, (left, right) =>
     compareRows(left, right, params.dimension, params.metric),
   );
-  const result = await client.getGscPage(requestArgs(params));
+  const args = requestArgs(params);
+  const result = await client.getGscPage(args);
   for (const row of result.rows) {
     if (labelOf(row, params.dimension) === null || metricOf(row, params.metric) === null) continue;
     top.offer(row);
@@ -381,7 +416,7 @@ export async function gscTopBy(client: GscPager, params: GscTopParams): Promise<
     rows: top.drainSorted(),
     pagesFetched: 1,
     rowsScanned: result.rows.length,
-    truncatedByCap: result.rows.length >= SERVER_ROW_CAP,
+    truncatedByCap: hitRowLimit(args, result.rows),
   };
 }
 
@@ -390,11 +425,12 @@ async function findQueryMetric(
   params: Omit<GscTopParams, "limit">,
   query: string,
 ): Promise<{ value: number; found: boolean; truncated: boolean }> {
-  const result = await client.getGscPage(requestArgs(params));
+  const args = requestArgs(params);
+  const result = await client.getGscPage(args);
   const match = result.rows.find((row) => row.query === query);
   const metric = match ? metricOf(match, params.metric) : null;
   if (metric !== null) return { value: metric, found: true, truncated: false };
-  return { value: 0, found: false, truncated: result.rows.length >= SERVER_ROW_CAP };
+  return { value: 0, found: false, truncated: hitRowLimit(args, result.rows) };
 }
 
 export async function gscCompare(
@@ -406,6 +442,7 @@ export async function gscCompare(
     dimension: "query" as const,
     metric: params.metric,
     brandedQueries: params.brandedQueries,
+    source: params.source,
     filters: params.filters,
   };
   const [current, prior] = await Promise.all([

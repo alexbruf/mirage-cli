@@ -46,3 +46,4 @@ export {
   type PageRow,
 } from "./site-data.ts";
 export { renderOutput, writeObject, writeOutput, type OutputOpts, type Format } from "./output.ts";
+export { assertWriteAllowed, isReadTool, writeFailure } from "./writes.ts";

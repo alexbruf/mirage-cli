@@ -93,6 +93,10 @@ export class McpClient {
    */
   async callTool<T = unknown>(name: string, args: Record<string, unknown> = {}): Promise<T> {
     const result = await this.rpc<T>("tools/call", { name, arguments: args });
+    if ((result as { isError?: boolean } | null)?.isError === true) {
+      const detail = unwrapToolResult(result);
+      throw new Error(typeof detail === "string" ? detail : JSON.stringify(detail));
+    }
     assertToolResponseOk(args, result);
     return result;
   }

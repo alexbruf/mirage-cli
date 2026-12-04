@@ -6,7 +6,7 @@
  * metadata-free; commands expose `--raw` for the envelope itself.
  */
 
-import { normalizeGscPage, type GscRow } from "./gsc-top.ts";
+import { normalizeGscPage, specificNote, type GscRow } from "./gsc-top.ts";
 
 function asRecord(value: unknown): Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value)
@@ -18,9 +18,6 @@ function asArray(value: unknown): unknown[] {
   return Array.isArray(value) ? value : [];
 }
 
-/** The boilerplate instruction SEO Gets appends to every performance note. */
-const BOILERPLATE_NOTE = "Use only the data included in the response";
-
 /**
  * Warnings worth showing a human: the part of the performance note before the
  * boilerplate (e.g. "GA4 request failed, web metrics are not included") and
@@ -29,11 +26,8 @@ const BOILERPLATE_NOTE = "Use only the data included in the response";
 export function performanceWarnings(envelope: unknown): string[] {
   const record = asRecord(envelope);
   const warnings: string[] = [];
-  if (typeof record.note === "string") {
-    const cut = record.note.indexOf(BOILERPLATE_NOTE);
-    const specific = (cut === -1 ? record.note : record.note.slice(0, cut)).trim();
-    if (specific) warnings.push(specific);
-  }
+  const specific = specificNote(record);
+  if (specific) warnings.push(specific);
   const skipped = asArray(record.skipped_sites).map(String);
   if (skipped.length > 0) warnings.push(`skipped sites: ${skipped.join(", ")}`);
   return warnings;

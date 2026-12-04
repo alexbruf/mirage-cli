@@ -51,6 +51,17 @@ describe("SEO Gets GSC payload normalization", () => {
     ]);
   });
 
+  test("a successful response with no data field is an empty result, not an error", () => {
+    const page = normalizeGscPage({ property: "sc-domain:example.com", note: "Use only the data included in the response." });
+    expect(page.rows).toEqual([]);
+  });
+
+  test("a notice sent instead of data is an error, not zero rows", () => {
+    expect(() =>
+      normalizeGscPage({ property: "sc-domain:example.com", note: "Search data is unavailable." }),
+    ).toThrow("Search data is unavailable.");
+  });
+
   test("rejects unsupported non-tabular payloads instead of silently returning no rows", () => {
     expect(() => normalizeGscPage({ data: "not a table" })).toThrow("unsupported payload");
   });
@@ -105,6 +116,7 @@ describe("gscTopBy", () => {
       end_date: "2026-07-12",
       dimensions: ["query"],
       metrics: ["clicks", "impressions", "ctr", "position"],
+      row_limit: SERVER_ROW_CAP,
       branded_queries: false,
     });
     expect(Object.prototype.hasOwnProperty.call(pager.calls[0], "property")).toBe(true);
@@ -157,6 +169,23 @@ describe("gscTopBy", () => {
       truncatedByCap: true,
     });
   });
+});
+
+test("a row_limit above the server cap still reports truncation", async () => {
+  const rows: GscRow[] = Array.from({ length: SERVER_ROW_CAP }, () => ({ query: "q", impressions: 1 }));
+  const result = await gscTopBy(
+    { getGscPage: async () => ({ rows, envelope: {} }) },
+    {
+      site: "example.com",
+      startDate: "a",
+      endDate: "b",
+      dimension: "query",
+      metric: "impressions",
+      limit: 1,
+      filters: { row_limit: 100_000 },
+    },
+  );
+  expect(result.truncatedByCap).toBe(true);
 });
 
 describe("gscCompare", () => {

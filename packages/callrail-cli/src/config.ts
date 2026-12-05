@@ -48,8 +48,16 @@ export interface CredentialFlags {
   profile?: string;
 }
 
-const CONFIG_DIR = join(homedir(), ".config", "callrail");
-const CONFIG_PATH = join(CONFIG_DIR, "config.json");
+// Resolved on every call, from HOME first as Node's os.homedir() does. Bun's
+// homedir() is fixed at startup, and the tests point HOME at an empty folder
+// so they never read a developer's saved profiles.
+function configDir(): string {
+  return join(process.env.HOME || homedir(), ".config", "callrail");
+}
+
+function configPath(): string {
+  return join(configDir(), "config.json");
+}
 
 const DEFAULT_BASE_URL = "https://api.callrail.com/v3";
 
@@ -59,9 +67,10 @@ export function getDefaultBaseUrl(): string {
 
 /** Read the on-disk config (ignores env). Null if missing/unreadable. */
 export function loadFileConfig(): FileConfig | null {
-  if (!existsSync(CONFIG_PATH)) return null;
+  const path = configPath();
+  if (!existsSync(path)) return null;
   try {
-    const parsed = JSON.parse(readFileSync(CONFIG_PATH, "utf-8")) as FileConfig;
+    const parsed = JSON.parse(readFileSync(path, "utf-8")) as FileConfig;
     if (!parsed.profiles || typeof parsed.profiles !== "object") return null;
     return parsed;
   } catch {
@@ -70,9 +79,10 @@ export function loadFileConfig(): FileConfig | null {
 }
 
 export function saveFileConfig(config: FileConfig): void {
-  mkdirSync(CONFIG_DIR, { recursive: true, mode: 0o700 });
-  writeFileSync(CONFIG_PATH, JSON.stringify(config, null, 2), { mode: 0o600 });
-  chmodSync(CONFIG_PATH, 0o600);
+  const path = configPath();
+  mkdirSync(configDir(), { recursive: true, mode: 0o700 });
+  writeFileSync(path, JSON.stringify(config, null, 2), { mode: 0o600 });
+  chmodSync(path, 0o600);
 }
 
 /**
@@ -192,4 +202,4 @@ export function fingerprint(apiKey: string): string {
   return apiKey.length <= 4 ? "…" : `…${apiKey.slice(-4)}`;
 }
 
-export const CONFIG_PATH_FOR_DISPLAY = CONFIG_PATH;
+export const CONFIG_PATH_FOR_DISPLAY = configPath();

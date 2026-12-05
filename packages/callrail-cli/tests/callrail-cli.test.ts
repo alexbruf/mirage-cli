@@ -1,4 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { CallRailClient } from "../src/client.ts";
 import { parseEnvProfiles, resolveCredentials } from "../src/config.ts";
 import { buildProgram } from "../src/cli.ts";
@@ -10,6 +13,7 @@ function subnames(program: ReturnType<typeof buildProgram>, name: string): strin
 }
 
 const ENV_KEYS = [
+  "HOME",
   "CALLRAIL_API_KEY",
   "CALLRAIL_API_KEYS",
   "CALLRAIL_PROFILE",
@@ -17,6 +21,7 @@ const ENV_KEYS = [
   "CALLRAIL_API_BASE_URL",
 ] as const;
 let savedEnv: Record<string, string | undefined> = {};
+let tempHome = "";
 
 beforeEach(() => {
   savedEnv = {};
@@ -24,6 +29,9 @@ beforeEach(() => {
     savedEnv[k] = process.env[k];
     delete process.env[k];
   }
+  // An empty home, so no test reads (or prints) the developer's saved profiles.
+  tempHome = mkdtempSync(join(tmpdir(), "callrail-test-home-"));
+  process.env.HOME = tempHome;
 });
 
 afterEach(() => {
@@ -31,6 +39,7 @@ afterEach(() => {
     if (savedEnv[k] === undefined) delete process.env[k];
     else process.env[k] = savedEnv[k];
   }
+  rmSync(tempHome, { recursive: true, force: true });
 });
 
 describe("program shape", () => {
@@ -151,17 +160,7 @@ describe("config: resolution precedence", () => {
 
   test("multiple profiles without a selector is a structured error listing names", () => {
     process.env.CALLRAIL_API_KEYS = "acme:key1,foxhaven:key2";
-    delete process.env.CALLRAIL_PROFILE;
-    // NB: relies on no activeProfile in ~/.config/callrail/config.json being
-    // selected — the merged-profile names in the error prove env profiles loaded.
-    try {
-      const creds = resolveCredentials();
-      // A dev machine may have a disk activeProfile; then resolution succeeds.
-      expect(creds.apiKey).toBeTruthy();
-    } catch (err) {
-      expect((err as Error).message).toContain("acme");
-      expect((err as Error).message).toContain("foxhaven");
-    }
+    expect(() => resolveCredentials()).toThrow(/acme.*foxhaven|foxhaven.*acme/s);
   });
 
   test("--account / CALLRAIL_ACCOUNT_ID override profile accountId", () => {

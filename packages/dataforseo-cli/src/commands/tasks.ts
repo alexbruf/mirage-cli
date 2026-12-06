@@ -56,7 +56,9 @@ export const tasksGetCmd: CommandDef = command({
       new Option({
         long: "wait",
         valueKind: OperandKind.TEXT,
-        description: `Poll queued tasks for up to this many seconds (max ${MAX_WAIT_SECS}). Default: no wait.`,
+        description:
+          `Poll queued tasks for up to this many seconds (max ${MAX_WAIT_SECS}); a hard ceiling, returns by then plus ~3s.` +
+          " Default: one pass, no polling.",
         defaultValue: "0",
       }),
       new Option({
@@ -94,7 +96,7 @@ export const tasksGetCmd: CommandDef = command({
 
     if (pending.length > 0) {
       notes.push(
-        `pending: ${pending.length} of ${ids.length} task(s) not finished yet: ${pending.join(" ")}\n` +
+        `pending: ${pending.length} of ${ids.length} task(s) not finished, or not fetched before the wait ran out: ${pending.join(" ")}\n` +
           `fetch them later (free): dfs tasks get ${family} ${pending.join(" ")} --wait 60`,
       );
     }
@@ -193,7 +195,7 @@ async function writeFiles(
     if (name.includes("/") || name.includes("\\") || name.startsWith(".")) {
       throw new Error(`--name must give a plain file name, got "${name}"`);
     }
-    if (used.has(name)) name = name.replace(/(\.[^.]*)?$/, `-${n}$1`);
+    name = uniqueName(name, used);
     used.add(name);
     const path = `${dir.replace(/\/+$/, "")}/${name}`;
     const shown = tag ? withTask(response) : response;
@@ -206,6 +208,16 @@ async function writeFiles(
 }
 
 /** The task's one keyword (SERP tasks); none for a task of many (search volume). */
+/** `name`, or `stem-2.ext`, `stem-3.ext`, ... until it is not taken. */
+export function uniqueName(name: string, used: ReadonlySet<string>): string {
+  if (!used.has(name)) return name;
+  const dot = name.lastIndexOf(".");
+  const [stem, ext] = dot > 0 ? [name.slice(0, dot), name.slice(dot)] : [name, ""];
+  let k = 2;
+  while (used.has(`${stem}-${k}${ext}`)) k++;
+  return `${stem}-${k}${ext}`;
+}
+
 function keywordOf(task: NonNullable<DfsResponse["tasks"]>[number]): string | undefined {
   const data = (task.data ?? {}) as Record<string, unknown>;
   if (Array.isArray(data.keywords)) return undefined;

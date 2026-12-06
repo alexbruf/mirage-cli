@@ -29,6 +29,12 @@ export const PENDING_CODES: ReadonlySet<number> = new Set([40_601, 40_602]);
 /** DataForSEO allows 30 simultaneous requests per account; stay well under. */
 const GET_CONCURRENCY = 10;
 const DEFAULT_POLL_MS = 5_000;
+/** Without `--wait` there is one pass, still bounded so a fetch cannot hang a command. */
+const NO_WAIT_BUDGET_MS = 60_000;
+/** Longest a single task_get may take. */
+const MAX_REQUEST_MS = 60_000;
+/** Shortest timeout a request gets, even at the deadline, so the last poll can land. */
+const DEFAULT_MIN_REQUEST_MS = 3_000;
 
 export interface TaskFamily {
   /** The family as the caller should pass it to `dfs tasks get`. */
@@ -145,7 +151,7 @@ export async function postTasks(
       for (const body of chunk) errors.push({ ...label(body), status_message: message });
       continue;
     }
-    if (typeof resp.cost === "number") cost += resp.cost;
+    cost += chargedCost(resp);
     if (resp.status_code !== undefined && !isSuccess(resp.status_code)) {
       const message = describeDfsError(resp.status_code, resp.status_message);
       firstFailure ??= new Error(message);
@@ -191,6 +197,15 @@ function fetchHint(family: string, ids: readonly string[]): string {
   );
 }
 
+/**
+ * What a post charged, the way `reportDfsCost` reads it: the envelope's `cost`,
+ * or the sum of per-task costs when the envelope has none.
+ */
+function chargedCost(resp: DfsResponse): number {
+  if (typeof resp.cost === "number") return resp.cost;
+  return (resp.tasks ?? []).reduce((sum, t) => sum + (typeof t.cost === "number" ? t.cost : 0), 0);
+}
+
 function round(usd: number): number {
   return Math.round(usd * 1e6) / 1e6;
 }
@@ -206,10 +221,17 @@ export async function tasksReady(familyName: string): Promise<DfsResponse> {
 }
 
 export interface TasksGetOptions {
-  /** Keep polling pending tasks for up to this many seconds (capped at 240). Default 0. */
+  /**
+   * Keep polling pending tasks for up to this many seconds (capped at 240).
+   * A hard ceiling: the call returns by `waitSecs` plus `minRequestMs`, with
+   * anything not fetched by then returned as pending. Default 0: one pass,
+   * itself bounded to 60 seconds.
+   */
   waitSecs?: number;
-  /** Delay between polls. Default 5000. */
+  /** Delay between polls; a shorter remaining wait sleeps only that long. Default 5000. */
   pollMs?: number;
+  /** Shortest per-request timeout, even at the deadline. Default 3000. */
+  minRequestMs?: number;
 }
 
 export interface FetchedTask {
@@ -251,7 +273,8 @@ export async function tasksGet(
 
   const waitMs = Math.min(Math.max(opts.waitSecs ?? 0, 0), MAX_WAIT_SECS) * 1000;
   const pollMs = Math.max(opts.pollMs ?? DEFAULT_POLL_MS, 1);
-  const deadline = Date.now() + waitMs;
+  const minRequestMs = Math.max(opts.minRequestMs ?? DEFAULT_MIN_REQUEST_MS, 1);
+  const deadline = Date.now() + (waitMs > 0 ? waitMs : NO_WAIT_BUDGET_MS);
 
   const done = new Map<string, DfsResponse>();
   let pending = unique;
@@ -260,11 +283,21 @@ export async function tasksGet(
     const stillPending: string[] = [];
     for (let i = 0; i < pending.length; i += GET_CONCURRENCY) {
       const batch = pending.slice(i, i + GET_CONCURRENCY);
-      const resps = await Promise.all(
-        batch.map((id) => get(family.getPath(id), { reportCost: false, assertOk: false })),
-      );
+      // Past the deadline only the first batch of a pass starts (the final
+      // poll); the rest stay pending.
+      const left = deadline - Date.now();
+      if (i > 0 && left <= 0) {
+        stillPending.push(...pending.slice(i));
+        break;
+      }
+      const timeoutMs = Math.min(Math.max(left, minRequestMs), MAX_REQUEST_MS);
+      const resps = await Promise.all(batch.map((id) => fetchTask(family.getPath(id), timeoutMs)));
       resps.forEach((resp, j) => {
         const id = batch[j]!;
+        if (resp === TIMED_OUT) {
+          stillPending.push(id);
+          return;
+        }
         if (resp.status_code !== undefined && !isSuccess(resp.status_code)) {
           throw new Error(describeDfsError(resp.status_code, resp.status_message));
         }
@@ -274,12 +307,26 @@ export async function tasksGet(
       });
     }
     pending = stillPending;
-    if (pending.length === 0 || Date.now() + pollMs > deadline) break;
-    await new Promise((r) => setTimeout(r, pollMs));
+    const remaining = deadline - Date.now();
+    if (pending.length === 0 || waitMs === 0 || remaining <= 0) break;
+    await new Promise((r) => setTimeout(r, Math.min(pollMs, remaining)));
   }
 
   const results = unique.filter((id) => done.has(id)).map((id) => ({ id, response: done.get(id)! }));
   return { results, response: merge(results.map((r) => r.response)), pending };
+}
+
+const TIMED_OUT = Symbol("timed out");
+
+/** task_get, with a request that runs out of time counted as still pending rather than failing. */
+async function fetchTask(path: string, timeoutMs: number): Promise<DfsResponse | typeof TIMED_OUT> {
+  try {
+    return await get(path, { reportCost: false, assertOk: false, timeoutMs });
+  } catch (err) {
+    const name = (err as { name?: unknown } | null)?.name;
+    if (name === "AbortError" || name === "TimeoutError") return TIMED_OUT;
+    throw err;
+  }
 }
 
 function merge(responses: DfsResponse[]): DfsResponse {

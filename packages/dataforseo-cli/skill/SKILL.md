@@ -49,7 +49,7 @@ dfs tasks get serp/google/organic/regular <id> <id> --with-task -o ndjson       
 dfs tasks ready serp/google/organic/regular                                            # finished, not yet fetched
 ```
 
-- Standard-queue tasks usually take one to two minutes. If `--wait` runs out, the tasks still queued are named on stderr and the exit status is 3; re-run the printed `dfs tasks get` line later. Fetching is free and can be repeated.
+- Standard-queue tasks usually take one to two minutes. `--wait N` is a hard ceiling (returns by N plus about 3s), so `--wait 60` fits a 90s command limit. If `--wait` runs out, the tasks still queued are named on stderr and the exit status is 3; re-run the printed `dfs tasks get` line later. Fetching is free and can be repeated.
 - `tasks get` output matches `--live` for the same task: default items, `-o`, `--columns`, `--full`. `--out-dir` files are each exactly what `--live` prints for that keyword. `--name` takes `{n}` (position), `{slug}` (keyword, or id), `{id}`.
 - `keywords search-volume` packs up to 1000 keywords into one task (one charge per task), so post the whole list at once.
 - Families: `serp/google/organic/regular` (`/advanced` with `--advanced`), `serp/google/{maps,news,images}/advanced`, `serp/youtube/organic/advanced`, `keywords_data/google_ads/search_volume`.

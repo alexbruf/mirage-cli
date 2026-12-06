@@ -118,9 +118,13 @@ dfs tasks get --ids-file post.json --out-dir serps --name 'serp-{n}.json'
   print for it. `--name` sets the file name: `{n}` (position, from 1), `{slug}`
   (the keyword, or the id), `{id}`; default `{n}-{slug}.json`. Stdout lists the
   files.
-- `--wait <secs>` polls tasks still in the queue, up to 240 seconds. Standard
-  queue tasks usually take one to two minutes. Tasks still queued are named on
-  stderr and the exit status is 3; finished ones are still printed or written.
+- `--wait <secs>` polls tasks still in the queue, up to 240 seconds. It is a
+  hard ceiling: the command returns by the wait plus about 3 seconds (the
+  shortest timeout a last request gets), whatever the API's speed. Without
+  `--wait` it makes one pass, itself bounded to 60 seconds. Standard queue
+  tasks usually take one to two minutes. Tasks still queued, or not fetched
+  in time, are named on stderr and the exit status is 3; finished ones are
+  still printed or written.
 - The family is the `family` the post printed: `serp/google/organic/regular`
   (or `/advanced` with `--advanced`), `serp/google/{maps,news,images}/advanced`,
   `serp/youtube/organic/advanced`, `keywords_data/google_ads/search_volume`. Any

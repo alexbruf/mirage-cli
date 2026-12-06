@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { runCommander } from "@mirage-cli/core";
 import { buildProgram } from "../src/dfs.ts";
-import { resolveTaskFamily } from "../src/lib/tasks.ts";
+import { resolveTaskFamily, tasksGet } from "../src/lib/tasks.ts";
 
 type Task = Record<string, unknown>;
 type Sent = { method: string; path: string; tasks: Task[] };
@@ -26,6 +26,28 @@ let sent: Sent[] = [];
 let queued: Map<string, number>;
 /** task_post requests (0-based) that fail outright. */
 let failPost: Set<number>;
+/** task_get latency: a delay in ms, or hang until the request is aborted. */
+let delayMs = 0;
+let hang = false;
+/** Leave the envelope-level `cost` off task_post responses (per-task costs only). */
+let noEnvelopeCost = false;
+
+/** Wait out the configured latency, rejecting like fetch does when the request is aborted. */
+function stall(signal?: AbortSignal | null): Promise<void> {
+  if (!hang && delayMs <= 0) return Promise.resolve();
+  return new Promise((resolve, reject) => {
+    const timer = hang ? undefined : setTimeout(resolve, delayMs);
+    signal?.addEventListener(
+      "abort",
+      () => {
+        if (timer) clearTimeout(timer);
+        reject(new DOMException("The operation was aborted.", "AbortError"));
+      },
+      { once: true },
+    );
+  });
+}
+
 /** Posted task bodies by id, so task_get can answer for them. */
 const posted = new Map<string, { base: string; body: Task }>();
 
@@ -117,6 +139,9 @@ beforeEach(() => {
   queued = new Map();
   failPost = new Set();
   posted.clear();
+  delayMs = 0;
+  hang = false;
+  noEnvelopeCost = false;
   process.env.DATAFORSEO_LOGIN = "test@example.com";
   process.env.DATAFORSEO_PASSWORD = "test-password";
   process.env.DFS_TASKS_POLL_MS = "1";
@@ -136,10 +161,13 @@ beforeEach(() => {
         posted.set(id, { base, body });
         return { id, status_code: 20_100, status_message: "Task Created.", cost: 0.0006, data: body, result: null };
       });
-      return reply({ status_code: 20_000, cost: 0.0006 * out.length, tasks_count: out.length, tasks: out });
+      const envelope = { status_code: 20_000, cost: 0.0006 * out.length, tasks_count: out.length, tasks: out };
+      if (noEnvelopeCost) delete (envelope as { cost?: number }).cost;
+      return reply(envelope);
     }
     if (path.includes("/live")) return reply(fixture(base, tasks[0]!));
     if (path.includes("/task_get/")) {
+      await stall(init.signal);
       const id = path.split("/").pop()!;
       const left = queued.get(id) ?? 0;
       if (left > 0) {
@@ -291,6 +319,15 @@ describe("SERP commands queue by default", () => {
     expect(out.task_ids).toHaveLength(100);
     expect(out.errors).toHaveLength(50);
     expect(out.errors[0].keyword).toBe("kw 100");
+  });
+
+  test("without an envelope cost, the summary sums the task costs, as the cost report does", async () => {
+    noEnvelopeCost = true;
+    const r = await dfs(["serp", "google", "organic", "seo", "ppc"]);
+    expect(r.exitCode).toBe(0);
+    expect(r.costs).toEqual([{ provider: "dataforseo", usd: 0.0012, statusCode: 200 }]);
+    expect(JSON.parse(r.out).cost).toBe(0.0012);
+    expect(r.err).toContain("[cost] $0.0012");
   });
 
   test("nothing created is an error", async () => {
@@ -470,7 +507,7 @@ describe("dfs tasks get", () => {
     queued.set(task_ids[1]!, 99);
     const got = await dfs(["tasks", "get", family, ...task_ids]);
     expect(got.exitCode).toBe(3);
-    expect(got.err).toContain(`pending: 1 of 2 task(s) not finished yet: ${task_ids[1]}`);
+    expect(got.err).toContain(`pending: 1 of 2 task(s) not finished, or not fetched before the wait ran out: ${task_ids[1]}`);
     expect(JSON.parse(got.out).map((i: Task) => i.domain).filter(Boolean)).toEqual(["one.example", "two.example"]);
   });
 
@@ -524,6 +561,54 @@ describe("dfs tasks get", () => {
   });
 });
 
+describe("--wait is a hard ceiling", () => {
+  test("a slow API cannot hold the call past the wait: unfetched tasks come back pending", async () => {
+    const { family, task_ids } = await post(["serp", "google", "organic", ...keywordsList(100)]);
+    delayMs = 400; // ten batches of ten would take 4s
+    const started = Date.now();
+    const r = await tasksGet(family, task_ids, { waitSecs: 1, minRequestMs: 200 });
+    const elapsed = Date.now() - started;
+    expect(elapsed).toBeLessThan(1800);
+    expect(r.results.length).toBeGreaterThan(0);
+    expect(r.pending.length).toBeGreaterThan(0);
+    expect(r.results.length + r.pending.length).toBe(100);
+    // Finished first, in order; the rest are named.
+    expect(r.results.map((t) => t.id)).toEqual(task_ids.slice(0, r.results.length));
+    expect(r.pending).toEqual(task_ids.slice(r.results.length));
+  });
+
+  test("a request that hangs is cut off at the deadline and its tasks stay pending", async () => {
+    const { family, task_ids } = await post(["serp", "google", "organic", ...keywordsList(15)]);
+    hang = true;
+    const started = Date.now();
+    const r = await tasksGet(family, task_ids, { waitSecs: 1, minRequestMs: 200 });
+    expect(Date.now() - started).toBeLessThan(1600);
+    expect(r.results).toEqual([]);
+    expect(r.pending).toEqual(task_ids);
+  });
+
+  test("without --wait there is one pass and no polling", async () => {
+    const { family, task_ids } = await post(["serp", "google", "organic", ...keywordsList(25)]);
+    queued.set(task_ids[3]!, 1);
+    const got = await dfs(["tasks", "get", family, ...task_ids]);
+    expect(got.exitCode).toBe(3);
+    expect(sent.filter((s) => s.path.includes("task_get"))).toHaveLength(25);
+    expect(JSON.parse(got.out)).toHaveLength(24 * 4);
+  });
+
+  test("a wait shorter than the poll interval still polls once more", async () => {
+    const { family, task_ids } = await post(["serp", "google", "organic", "seo"]);
+    queued.set(task_ids[0]!, 1);
+    process.env.DFS_TASKS_POLL_MS = "5000";
+    const started = Date.now();
+    const got = await dfs(["tasks", "get", family, task_ids[0]!, "--wait", "1"]);
+    expect(Date.now() - started).toBeLessThan(2500);
+    expect(got.exitCode).toBe(0);
+    expect(sent.filter((s) => s.path.includes("task_get"))).toHaveLength(2);
+    expect(JSON.parse(got.out)).toHaveLength(4);
+  });
+});
+
 describe("dfs tasks get --out-dir", () => {
   let dir: string;
   beforeEach(() => {
@@ -559,6 +644,24 @@ describe("dfs tasks get --out-dir", () => {
     const posted = await post(["keywords", "search-volume", "seo", "ppc"]);
     await dfs(["tasks", "get", posted.family, ...posted.task_ids, "--out-dir", dir, "--name", "{slug}.csv", "-o", "csv"]);
     expect(readdirSync(dir)).toEqual([`${posted.task_ids[0]}.csv`]);
+  });
+
+  test("names stay unique when a suffix would hit a name already taken", async () => {
+    // Copilot's case: FOO collides with foo.json, and a position suffix
+    // (foo-3.json) would overwrite the first task's file. Then foo-2 collides
+    // with the foo-2.json FOO took, so the suffix has to keep counting.
+    const posted = await post(["serp", "google", "organic", "foo-3", "foo", "FOO", "foo-2"]);
+    const got = await dfs(["tasks", "get", posted.family, ...posted.task_ids, "--out-dir", dir, "--name", "{slug}.json"]);
+    expect(got.exitCode).toBe(0);
+    expect(readdirSync(dir).sort()).toEqual(["foo-2-2.json", "foo-2.json", "foo-3.json", "foo.json"]);
+    const urlIn = (f: string) => JSON.parse(readFileSync(join(dir, f), "utf8"))[0].url;
+    expect(urlIn("foo-3.json")).toBe("https://one.example/foo-3");
+    expect(urlIn("foo.json")).toBe("https://one.example/foo");
+    expect(urlIn("foo-2.json")).toBe("https://one.example/FOO");
+    expect(urlIn("foo-2-2.json")).toBe("https://one.example/foo-2");
+    expect(JSON.parse(got.out).map((f: Task) => String(f.file).split("/").pop())).toEqual([
+      "foo-3.json", "foo.json", "foo-2.json", "foo-2-2.json",
+    ]);
   });
 
   test("a name that would leave the folder is refused", async () => {

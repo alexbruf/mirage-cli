@@ -28,8 +28,9 @@ afterEach(() => {
   else process.env.DATAFORSEO_PASSWORD = saved.password;
 });
 
+/** The live path; tests/tasks.test.ts covers the same fields on task_post. */
 async function run(...args: string[]) {
-  await buildProgram().parseAsync(["serp", "google", ...args], { from: "user" });
+  await buildProgram().parseAsync(["serp", "google", ...args, "--live"], { from: "user" });
   return sent[0]!;
 }
 

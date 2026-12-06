@@ -9,6 +9,7 @@ import { loginCmd, whoamiCmd } from "./commands/login.ts";
 import { languagesCmd, locationsCmd, userCmd } from "./commands/meta.ts";
 import { rawCmd } from "./commands/raw.ts";
 import { serpGroup } from "./commands/serp.ts";
+import { tasksGroup } from "./commands/tasks.ts";
 import { trendsGroup } from "./commands/trends.ts";
 
 /**
@@ -24,7 +25,10 @@ export function buildProgram(): Command {
       "Ergonomic CLI for the DataForSEO API.\n\n" +
         "Curated commands cover ~40 high-value endpoints.\n" +
         "Use `dfs raw <path>` to hit any of the 437 endpoints by path,\n" +
-        "and `dfs endpoints list` / `dfs endpoints show` to discover them.",
+        "and `dfs endpoints list` / `dfs endpoints show` to discover them.\n\n" +
+        "`dfs serp ...` and `dfs keywords search-volume` queue tasks by default (standard\n" +
+        "queue, cheaper) and print task ids; read them with `dfs tasks get`. Add --live\n" +
+        "for an immediate result.",
     )
     .version("0.3.0");
 
@@ -39,6 +43,7 @@ export function buildProgram(): Command {
   // Grouped commands
   mountGroup(program, keywordsGroup);
   mountGroup(program, serpGroup);
+  mountGroup(program, tasksGroup);
   mountGroup(program, backlinksGroup);
   mountGroup(program, labsGroup);
   mountGroup(program, aiGroup);

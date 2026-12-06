@@ -36,18 +36,22 @@ Credentials are written to `~/.config/dataforseo/config.json` (chmod 600).
 dfs whoami
 dfs user
 
-# keyword research
-dfs keywords search-volume "seo tools" "keyword research" -o table
+# keyword research (search-volume is queued by default: post, then fetch)
+dfs keywords search-volume "seo tools" "keyword research"          # prints task ids
+dfs tasks get keywords_data/google_ads/search_volume <id> --wait 60 -o table
+dfs keywords search-volume "seo tools" "keyword research" --live -o table
 dfs labs bulk-difficulty "seo tools" "ai search" "claude code"
 dfs labs intent "buy nike shoes" "how to tie shoelaces" -o table
 dfs keywords ranked example.com --limit 500 -o csv > ranked.csv
 
-# SERPs
-dfs serp google organic "best running shoes" --advanced --device mobile
+# SERPs (queued by default: one task per keyword; add --live for one keyword now)
+dfs serp google organic "best running shoes" "trail shoes" --depth 10 > post.json
+dfs tasks get --ids-file post.json --wait 60 --out-dir serps --name 'serp-{n}.json'
+dfs serp google organic "best running shoes" --advanced --device mobile --live
 dfs serp google organic "best running shoes" --resolve-poisoned-results false  # on by default; adds one SERP page to the cost
-dfs serp google organic "best running shoes" --resolve-goto-urls false  # on by default; real URLs instead of google.com/goto links, but a call can take up to 260s
-dfs serp google news "anthropic claude"
-dfs serp google images "minimalist desk"
+dfs serp google organic "best running shoes" --resolve-goto-urls false  # on by default; real URLs instead of google.com/goto links
+dfs serp google news "anthropic claude" --live
+dfs serp google images "minimalist desk" --live
 
 # backlinks + gap
 dfs backlinks summary example.com -o table
@@ -62,6 +66,73 @@ dfs ai ask "summarize the latest Claude release" --model claude
 # trends
 dfs trends explore "chatgpt" "claude" --date-from 2026-01-01
 ```
+
+## Queued by default (0.2.0)
+
+`dfs serp google organic|maps|news|images`, `dfs serp youtube organic` and
+`dfs keywords search-volume` post to DataForSEO's standard queue (`task_post`)
+by default. The standard queue is cheaper than live and does not hold the
+command open while DataForSEO works. The command prints one JSON object:
+
+```json
+{
+  "family": "serp/google/organic/regular",
+  "task_ids": ["12060139-9743-0066-0000-fb9a3f3da7b7"],
+  "tasks": [{ "id": "12060139-9743-0066-0000-fb9a3f3da7b7", "keyword": "dataforseo api" }],
+  "cost": 0.0012,
+  "fetch": "dfs tasks get serp/google/organic/regular 12060139-... --wait 60 ..."
+}
+```
+
+`--live` is the old behaviour: the live endpoint, results printed now, same
+output as 0.1.x. Live SERP commands take one keyword.
+
+| Command | Default | Batching |
+| --- | --- | --- |
+| `serp google organic\|maps\|news\|images`, `serp youtube organic` | queued | one task per keyword, 100 tasks per request, more are split |
+| `keywords search-volume` | queued | up to 1000 keywords per task (one charge per task), 100 tasks per request |
+| `keywords ideas\|suggestions\|ranked`, `labs`, `backlinks`, `ai` | live only | DataForSEO Labs and these APIs have no task_post |
+| `trends` | live | `keywords_data/google_trends/explore` has a task_post; reach it with `dfs raw` and fetch with `dfs tasks get keywords_data/google_trends/explore` |
+
+Keywords come as arguments, from `--keywords-file <path>` (one per line), or
+from stdin with `--keywords-file -`. Blank lines and exact repeats are dropped.
+
+Read results back with `dfs tasks` (free; nothing is reported as a cost, even
+though DataForSEO repeats the post's cost in every task_get response):
+
+```bash
+dfs tasks ready serp/google/organic/regular             # finished, not yet fetched
+dfs tasks get serp/google/organic/regular <id...>       # same output as --live
+dfs tasks get --ids-file post.json --wait 60            # the post's JSON, or ids one per line; '-' is stdin
+dfs tasks get --ids-file post.json --out-dir serps --name 'serp-{n}.json'
+```
+
+- Output: `tasks get` prints what the `--live` command prints for the same task,
+  with the same `-o`, `--columns` and `--full`. For one task, `--full` is
+  DataForSEO's task_get response untouched; its envelope, tasks, results and
+  items have the same structure as the live response. Values that identify the
+  call differ: task `id`, `time`, `path` and `data.function` (`task_get`
+  instead of `live`). Several tasks print their items together; `--with-task`
+  adds `task_id` and `task_keyword` to each item.
+- `--out-dir <dir>` writes one file per task, each exactly what `--live` would
+  print for it. `--name` sets the file name: `{n}` (position, from 1), `{slug}`
+  (the keyword, or the id), `{id}`; default `{n}-{slug}.json`. Stdout lists the
+  files.
+- `--wait <secs>` polls tasks still in the queue, up to 240 seconds. It is a
+  hard ceiling: the command returns by the wait plus about 3 seconds (the
+  shortest timeout a last request gets), whatever the API's speed. Without
+  `--wait` it makes one pass, itself bounded to 60 seconds. Standard queue
+  tasks usually take one to two minutes. Tasks still queued, or not fetched
+  in time, are named on stderr and the exit status is 3; finished ones are
+  still printed or written.
+- The family is the `family` the post printed: `serp/google/organic/regular`
+  (or `/advanced` with `--advanced`), `serp/google/{maps,news,images}/advanced`,
+  `serp/youtube/organic/advanced`, `keywords_data/google_ads/search_volume`. Any
+  endpoint with a task_get works, so tasks posted with `dfs raw .../task_post`
+  can be fetched too.
+
+`dfs serp youtube organic --depth` now sends `block_depth` (default 20, billed
+per 20 blocks); up to 0.1.13 it sent `depth`, which the endpoint does not take.
 
 ## Discovering endpoints
 
@@ -110,6 +181,12 @@ const resp = await keywordsSearchVolume({
 })
 ```
 
+The plain functions call the live endpoints, as before. The queued variants
+(`keywordsSearchVolumeTasks`, `serpGoogleOrganicTasks`, `serpGoogleMapsTasks`,
+`serpGoogleNewsTasks`, `serpGoogleImagesTasks`, `serpYoutubeOrganicTasks`)
+post tasks and return `{ family, task_ids, tasks, cost, fetch }`; read them
+back with `tasksGet(family, ids, { waitSecs })` and `tasksReady(family)`.
+
 **2. Mirage-shaped command definitions** — call them via `invoke()` for CLI-style argument parsing without spawning a subprocess:
 
 ```ts
@@ -117,7 +194,7 @@ import { invoke, keywordsSearchVolumeCmd } from 'dataforseo-cli'
 
 const { text, result } = await invoke(keywordsSearchVolumeCmd, {
   texts: ['seo tools'],
-  flags: { location: 'United States', output: 'table' },
+  flags: { location: 'United States', output: 'table', live: true },
 })
 console.log(text)
 console.log(`exit: ${result.exitCode}`)

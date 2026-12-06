@@ -263,7 +263,9 @@ export function mountGroup(parent: Command, g: CommandGroup): Command {
 
 function applySpec(c: Command, spec: CommandSpec): void {
   for (const op of spec.positional) {
-    const label = op.variadic ? `<${op.name}...>` : op.required ? `<${op.name}>` : `[${op.name}]`;
+    const label = op.variadic
+      ? op.required ? `<${op.name}...>` : `[${op.name}...]`
+      : op.required ? `<${op.name}>` : `[${op.name}]`;
     c.argument(label);
   }
   if (spec.rest) c.argument(`[${spec.rest.name}...]`);

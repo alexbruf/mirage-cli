@@ -54,10 +54,15 @@ export {
 // --- Shared output helpers (so authors of new commands can reuse them) ---------
 export {
   applyOutput,
+  applyTaskPost,
   flagBool,
   flagNum,
   flagStr,
+  keywordsArg,
+  KEYWORDS_FILE_OPTION,
+  LIVE_OPTION,
   LOC_LANG_OPTIONS,
+  oneKeyword,
   OUTPUT_OPTIONS,
   resolveLocLang,
   textOp,
@@ -72,6 +77,22 @@ export {
   type CallOptions,
   type DfsResponse,
 } from "./lib/client.ts";
+export {
+  MAX_TASKS_PER_POST,
+  MAX_WAIT_SECS,
+  PENDING_CODES,
+  postTasks,
+  resolveTaskFamily,
+  tasksGet,
+  tasksReady,
+  type FetchedTask,
+  type PostedTask,
+  type TaskError,
+  type TaskFamily,
+  type TaskPostResult,
+  type TasksGetOptions,
+  type TasksGetResult,
+} from "./lib/tasks.ts";
 
 export { loadCredentials, saveCredentials, basicAuthHeader, configPath, type Credentials } from "./lib/auth.ts";
 export { findEndpoint, loadEndpoints, searchEndpoints, type EndpointInfo, type EndpointMethod } from "./lib/spec.ts";
@@ -82,16 +103,26 @@ export {
   keywordsIdeas,
   keywordsRanked,
   keywordsSearchVolume,
+  keywordsSearchVolumeTasks,
   keywordsSuggestions,
+  SEARCH_VOLUME_KEYWORDS_PER_TASK,
   type LocLang,
 } from "./api/keywords.ts";
 export {
   serpGoogleImages,
+  serpGoogleImagesTasks,
   serpGoogleMaps,
+  serpGoogleMapsTasks,
   serpGoogleNews,
+  serpGoogleNewsTasks,
   serpGoogleOrganic,
+  serpGoogleOrganicTasks,
   serpYoutubeOrganic,
+  serpYoutubeOrganicTasks,
+  type SerpGoogleNewsOpts,
+  type SerpGoogleOrganicOpts,
   type SerpOpts,
+  type SerpTasksOpts,
 } from "./api/serp.ts";
 export {
   backlinksAnchors,
@@ -179,4 +210,5 @@ export {
 export { languagesCmd, locationsCmd, userCmd } from "./commands/meta.ts";
 export { loginCmd, whoamiCmd } from "./commands/login.ts";
 export { rawCmd } from "./commands/raw.ts";
+export { EXIT_PENDING, tasksGetCmd, tasksGroup, tasksReadyCmd } from "./commands/tasks.ts";
 export { endpointsGroup, endpointsListCmd, endpointsShowCmd, endpointsTagsCmd } from "./commands/endpoints.ts";

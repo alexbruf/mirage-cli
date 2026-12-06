@@ -8,8 +8,12 @@ import {
 } from "../framework/index.ts";
 import {
   applyOutput,
+  applyTaskPost,
   flagBool,
   flagNum,
+  keywordsArg,
+  KEYWORDS_FILE_OPTION,
+  LIVE_OPTION,
   LOC_LANG_OPTIONS,
   OUTPUT_OPTIONS,
   resolveLocLang,
@@ -20,6 +24,7 @@ import {
   keywordsIdeas,
   keywordsRanked,
   keywordsSearchVolume,
+  keywordsSearchVolumeTasks,
   keywordsSuggestions,
 } from "../api/keywords.ts";
 
@@ -33,8 +38,10 @@ export const keywordsSearchVolumeCmd: CommandDef = command({
   name: "search-volume",
   resource: RESOURCE,
   spec: new CommandSpec({
-    description: "Get monthly search volume / CPC / competition for keywords.",
-    positional: [textOp("keywords", { variadic: true })],
+    description:
+      "Monthly search volume / CPC / competition for keywords (Google Ads). Queues tasks of up to 1000 keywords" +
+      " (one charge per task) and prints task ids; fetch with `dfs tasks get`. --live returns results now.",
+    positional: [textOp("keywords", { variadic: true, required: false })],
     options: [
       ...LOC_LANG_OPTIONS,
       new Option({
@@ -42,16 +49,16 @@ export const keywordsSearchVolumeCmd: CommandDef = command({
         valueKind: OperandKind.NONE,
         description: "Also return SERP feature snapshot.",
       }),
+      LIVE_OPTION,
+      KEYWORDS_FILE_OPTION,
       ...OUTPUT_OPTIONS,
     ],
   }),
   fn: async (_acc, _paths, texts, opts) => {
-    const resp = await keywordsSearchVolume({
-      ...locLang(opts),
-      keywords: [...texts],
-      includeSerpInfo: flagBool(opts, "include-serp-info"),
-    });
-    return applyOutput(resp, opts);
+    const keywords = await keywordsArg(texts, opts);
+    const shared = { ...locLang(opts), keywords, includeSerpInfo: flagBool(opts, "include-serp-info") };
+    if (flagBool(opts, "live")) return applyOutput(await keywordsSearchVolume(shared), opts);
+    return applyTaskPost(await keywordsSearchVolumeTasks(shared), opts);
   },
 });
 
@@ -123,6 +130,6 @@ export const keywordsRankedCmd: CommandDef = command({
 
 export const keywordsGroup = group({
   name: "keywords",
-  description: "Search volume, ideas, suggestions.",
+  description: "Search volume (queued by default; --live for now), ideas, suggestions, ranked (Labs, live).",
   commands: [keywordsSearchVolumeCmd, keywordsIdeasCmd, keywordsSuggestionsCmd, keywordsRankedCmd],
 });

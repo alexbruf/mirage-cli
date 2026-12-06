@@ -4,7 +4,9 @@
  * DfsResponse into bytes + IOResult per the user's --output/--columns/etc.
  */
 import type { DfsResponse } from "../lib/client.ts";
+import { collectTerms } from "../lib/input.ts";
 import { render, type OutputFormat } from "../lib/output.ts";
+import type { TaskPostResult } from "../lib/tasks.ts";
 import type { CommandFnResult, CommandOpts } from "./runtime.ts";
 import { IOResult, Operand, OperandKind, Option } from "./types.ts";
 
@@ -119,4 +121,50 @@ export function flagNum(opts: CommandOpts, key: string, fallback: number): numbe
   const v = opts.flags?.[key];
   if (typeof v === "string" && v) return Number(v);
   return fallback;
+}
+
+// ---------------------------------------------------------------------------
+// Standard queue (task_post) mode, shared by `serp` and `keywords search-volume`
+// ---------------------------------------------------------------------------
+
+export const LIVE_OPTION: Option = new Option({
+  long: "live",
+  valueKind: OperandKind.NONE,
+  description:
+    "Call the live endpoint and print results now (the pre-0.2 behaviour). Default: queue tasks, print their ids, fetch with `dfs tasks get`.",
+});
+
+export const KEYWORDS_FILE_OPTION: Option = new Option({
+  long: "keywords-file",
+  valueKind: OperandKind.TEXT,
+  description: "Read more keywords from a file, one per line. '-' reads stdin.",
+});
+
+/** Positional keywords plus `--keywords-file`; throws when there are none. */
+export async function keywordsArg(texts: readonly string[], opts: CommandOpts): Promise<string[]> {
+  const keywords = await collectTerms(texts, flagStr(opts, "keywords-file"), opts.stdin ?? null);
+  if (keywords.length === 0) throw new Error("no keywords given (pass them as arguments or with --keywords-file)");
+  return keywords;
+}
+
+/** Live SERP endpoints take one keyword; say so rather than silently using the first. */
+export function oneKeyword(keywords: readonly string[]): string {
+  if (keywords.length !== 1) {
+    throw new Error(
+      `--live takes one keyword, got ${keywords.length}. Drop --live to queue them all in one batch.`,
+    );
+  }
+  return keywords[0]!;
+}
+
+/**
+ * Print what a task_post created as one JSON object (task ids, the family to
+ * read them from, the cost and how to fetch). `-o` does not apply: the
+ * result is always this object. The cost goes to stderr as with live calls.
+ */
+export function applyTaskPost(result: TaskPostResult, opts: CommandOpts): CommandFnResult {
+  const noCost = opts.flags?.["no-cost"] === true;
+  const stdout = ENC.encode(JSON.stringify(result, null, 2) + "\n");
+  const stderr = !noCost && result.cost > 0 ? `[cost] $${result.cost.toFixed(4)}\n` : null;
+  return [stdout, new IOResult({ exitCode: 0, stderr })];
 }

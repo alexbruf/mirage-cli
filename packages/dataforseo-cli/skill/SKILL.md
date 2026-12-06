@@ -31,13 +31,37 @@ Every data command supports:
 
 Cost is printed to stderr after each call. Pipe stderr away (`2>/dev/null`) when you only want data.
 
+## Queued by default: post, then fetch
+
+`dfs serp ...` (Google organic/maps/news/images, YouTube organic) and `dfs keywords search-volume` **queue tasks by default** (DataForSEO standard queue: cheaper, and the command returns at once). They print task ids, not results. Fetch the results with `dfs tasks get` (free). Add `--live` for the old behaviour: results now, at the live price, one keyword per SERP call.
+
+Batch whenever there is more than one keyword: one post takes them all.
+
+```bash
+# Post: one SERP task per keyword (100 per request, more are split); keywords from args or a file / stdin
+dfs serp google organic "best running shoes" "trail shoes" --depth 10 > post.json
+cat keywords.txt | dfs serp google organic --depth 10 --keywords-file - > post.json
+
+# Fetch: same output as the --live command; the post's JSON works as --ids-file
+dfs tasks get --ids-file post.json --wait 60
+dfs tasks get --ids-file post.json --wait 60 --out-dir serps --name 'serp-{n}.json'   # one file per keyword
+dfs tasks get serp/google/organic/regular <id> <id> --with-task -o ndjson             # tag items with task_id/task_keyword
+dfs tasks ready serp/google/organic/regular                                            # finished, not yet fetched
+```
+
+- Standard-queue tasks usually take one to two minutes. If `--wait` runs out, the tasks still queued are named on stderr and the exit status is 3; re-run the printed `dfs tasks get` line later. Fetching is free and can be repeated.
+- `tasks get` output matches `--live` for the same task: default items, `-o`, `--columns`, `--full`. `--out-dir` files are each exactly what `--live` prints for that keyword. `--name` takes `{n}` (position), `{slug}` (keyword, or id), `{id}`.
+- `keywords search-volume` packs up to 1000 keywords into one task (one charge per task), so post the whole list at once.
+- Families: `serp/google/organic/regular` (`/advanced` with `--advanced`), `serp/google/{maps,news,images}/advanced`, `serp/youtube/organic/advanced`, `keywords_data/google_ads/search_volume`.
+
 ## Curated commands
 
 Each lives under a top-level group. Every command takes `--location <name>` / `--language <name>` (or `--location-code` / `--language-code`) where applicable; defaults are United States / English.
 
 ### keywords — search volume, ideas, ranked
 ```bash
-dfs keywords search-volume "seo tools" "keyword research" -o table
+dfs keywords search-volume "seo tools" "keyword research"            # queued: prints task ids
+dfs keywords search-volume "seo tools" "keyword research" --live -o table
 dfs keywords ideas "seo tools" --limit 200 -o csv > ideas.csv
 dfs keywords suggestions "seo tools" --limit 50
 dfs keywords ranked example.com --limit 500 -o csv > ranked.csv
@@ -45,13 +69,14 @@ dfs keywords ranked example.com --limit 500 -o csv > ranked.csv
 
 ### serp — Google / YouTube SERPs
 ```bash
+# All queued by default (print task ids); add --live for results now
 dfs serp google organic "best running shoes" --advanced --device mobile
 dfs serp google organic "best running shoes" --resolve-poisoned-results false  # on by default; adds one SERP page to the cost
-dfs serp google organic "best running shoes" --resolve-goto-urls false  # on by default; real URLs instead of google.com/goto links, but a call can take up to 260s
+dfs serp google organic "best running shoes" --resolve-goto-urls false  # on by default; real URLs instead of google.com/goto links; a live call can take up to 260s
 dfs serp google maps "coffee shops near soho london" --location "London,England,United Kingdom"
 dfs serp google news "anthropic claude" --depth 20
 dfs serp google images "minimalist desk setup"
-dfs serp youtube organic "claude code tutorial"
+dfs serp youtube organic "claude code tutorial"   # --depth is block_depth here (default 20)
 ```
 
 ### backlinks — profile, list, referring domains, anchors
@@ -157,11 +182,11 @@ dfs ai top-domains "<brand or category>" -o table --columns domain,mentions_coun
 dfs ai top-pages "<brand or category>" -o csv > ai-citations.csv
 ```
 
-**Cost-conscious exploration:** Live methods cost more than Standard/Task methods. Check a curated command's underlying endpoint with `dfs endpoints show <path>` and consider the `task_post` variant for batch/cheaper runs.
+**Cost-conscious exploration:** Live methods cost more than the standard queue. The curated SERP and search-volume commands already queue by default; for other endpoints check `dfs endpoints show <path>` for a `task_post` variant, post it with `dfs raw`, and fetch with `dfs tasks get <family> <id>`.
 
 ## Caveats
 
 - DataForSEO POST endpoints take an array of task objects. The CLI auto-wraps a single task object as `[task]`; pass `--no-wrap` (raw command) to disable.
 - Errors arrive as `status_code` / `status_message` inside the response. The CLI throws on HTTP errors; check stderr.
-- `tasks_ready` / `tasks_get` flows aren't curated yet — use `dfs raw` to drive them.
+- `dfs tasks get|ready` work for any endpoint with a task_get, including tasks posted with `dfs raw .../task_post` (family = the path without `task_post`, plus `/regular|/advanced|/html` where the API has variants).
 - `dfs ai ask` is a metered LLM proxy — each call costs DataForSEO credits per model.

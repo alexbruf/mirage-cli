@@ -67,7 +67,7 @@ export type DfsResponse = {
 const SUCCESS_MIN = 20_000;
 const SUCCESS_MAX = 30_000;
 
-function isSuccess(code: number | undefined): boolean {
+export function isSuccess(code: number | undefined): boolean {
   return typeof code === "number" && code >= SUCCESS_MIN && code < SUCCESS_MAX;
 }
 
@@ -87,7 +87,7 @@ function hint(code: number): string {
   return "";
 }
 
-function describe(code: number | undefined, message: unknown): string {
+export function describeDfsError(code: number | undefined, message: unknown): string {
   const text = typeof message === "string" && message ? message : "no message";
   if (typeof code !== "number") return `DataForSEO error: ${text}`;
   return `DataForSEO error ${code}: ${text}${hint(code)}`;
@@ -109,7 +109,7 @@ function describe(code: number | undefined, message: unknown): string {
 export function assertResponseOk(parsed: DfsResponse): void {
   if (parsed.status_code !== undefined && !isSuccess(parsed.status_code)) {
     // A bad envelope status invalidates the whole response, tasks included.
-    throw new Error(describe(parsed.status_code, parsed.status_message));
+    throw new Error(describeDfsError(parsed.status_code, parsed.status_message));
   }
 
   const tasks = parsed.tasks;
@@ -120,11 +120,11 @@ export function assertResponseOk(parsed: DfsResponse): void {
   if (!first) return;
 
   if (failed.length === tasks.length) {
-    throw new Error(describe(first.status_code, first.status_message));
+    throw new Error(describeDfsError(first.status_code, first.status_message));
   }
 
   for (const t of failed) {
-    console.error(`warning: ${describe(t.status_code, t.status_message)}`);
+    console.error(`warning: ${describeDfsError(t.status_code, t.status_message)}`);
   }
 }
 
@@ -135,6 +135,18 @@ export type CallOptions = {
   baseUrl?: string;
   /** Request timeout in ms (default 120_000). */
   timeoutMs?: number;
+  /**
+   * Report the response's `cost` through `reportCost`. Default: true. Off only
+   * for reading a posted task back: DataForSEO repeats the post's price on
+   * every task_get, and reporting it again would bill the same task twice.
+   */
+  reportCost?: boolean;
+  /**
+   * Throw on a response whose tasks failed (`assertResponseOk`). Default: true.
+   * Off only where the caller reads each task's status itself, such as
+   * task_get, where "still in the queue" is a status code and not a failure.
+   */
+  assertOk?: boolean;
 };
 
 /**
@@ -180,14 +192,14 @@ export async function call(
 
   // Before the error check: a rejected call can still be billed, and a failure
   // whose spend is invisible is exactly the gap this reporting exists to close.
-  reportDfsCost(parsed, res.status);
+  if (opts.reportCost !== false) reportDfsCost(parsed, res.status);
 
   if (!res.ok) {
     const msg = parsed.status_message ?? `HTTP ${res.status}`;
     throw new Error(`DataForSEO error: ${msg}`);
   }
 
-  assertResponseOk(parsed);
+  if (opts.assertOk !== false) assertResponseOk(parsed);
 
   return parsed;
 }
@@ -216,11 +228,11 @@ export async function get(path: string, opts: CallOptions = {}): Promise<DfsResp
 
   const text = await res.text();
   const parsed = text ? (JSON.parse(text) as DfsResponse) : {};
-  reportDfsCost(parsed, res.status);
+  if (opts.reportCost !== false) reportDfsCost(parsed, res.status);
   if (!res.ok) {
     throw new Error(`DataForSEO error: ${parsed.status_message ?? `HTTP ${res.status}`}`);
   }
-  assertResponseOk(parsed);
+  if (opts.assertOk !== false) assertResponseOk(parsed);
   return parsed;
 }
 

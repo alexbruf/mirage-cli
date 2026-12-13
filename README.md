@@ -16,6 +16,10 @@ Wrap any Commander.js TS CLI as an importable `@mirage-cli/<vendor>` package for
 | `@mirage-cli/gbp`          | Thin wrapper around `@mirage-cli/gbp-cli`'s `buildProgram` — `buildProgram` + `gbpCommand`.                        |
 | `@mirage-cli/windsor-cli`  | Windsor.ai CLI source — read-only connectors/accounts/fields discovery and `query` with SQL-like `--where` filters across 350+ connectors. Exports `buildProgram()`. |
 | `@mirage-cli/windsor`      | Thin wrapper around `@mirage-cli/windsor-cli`'s `buildProgram` — `buildProgram` + `windsorCommand` + `windsorResource`. |
+| `@mirage-cli/medialister-cli` | Medialister client API CLI: offer search, carts and checkout, orders, order chat, campaigns, projects, webhooks. Exports `buildProgram()`. |
+| `@mirage-cli/medialister` | Thin wrapper around `@mirage-cli/medialister-cli`'s `buildProgram`: `buildProgram` + `medialisterCommand` + `medialisterResource`. |
+| `@mirage-cli/collaborator-cli` | Collaborator.pro API v2 CLI: site catalog search, cart, projects, articles, deals for buyers and site owners. Exports `buildProgram()`. |
+| `@mirage-cli/collaborator` | Thin wrapper around `@mirage-cli/collaborator-cli`'s `buildProgram`: `buildProgram` + `collaboratorCommand` + `collaboratorResource`. |
 | `@mirage-cli/callrail-cli` | CallRail v3 CLI source — read-only call tracking (calls, summaries, trackers, SMS, forms) with multi-account profiles. |
 | `@mirage-cli/callrail`     | Thin wrapper around `@mirage-cli/callrail-cli`'s `buildProgram` — `buildProgram` + `callrailCommand`.              |
 | `@mirage-cli/ve-fanout-cli` | VE Fanout CLI source — AI query fan-out (ChatGPT/Gemini/Perplexity sub-queries) over the VE Fanout v1 API. Exports `buildProgram()`. |

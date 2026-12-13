@@ -12,6 +12,8 @@
         "@mirage-cli/call": "workspace:*",
         "@mirage-cli/callrail": "workspace:*",
         "@mirage-cli/clarity": "workspace:*",
+        "@mirage-cli/collaborator": "workspace:*",
+        "@mirage-cli/collaborator-cli": "workspace:*",
         "@mirage-cli/contentdynamite": "workspace:*",
         "@mirage-cli/contentdynamite-cli": "workspace:*",
         "@mirage-cli/core": "workspace:*",
@@ -31,6 +33,8 @@
         "@mirage-cli/looker-cli": "workspace:*",
         "@mirage-cli/markup": "workspace:*",
         "@mirage-cli/markup-cli": "workspace:*",
+        "@mirage-cli/medialister": "workspace:*",
+        "@mirage-cli/medialister-cli": "workspace:*",
         "@mirage-cli/mobbin": "workspace:*",
         "@mirage-cli/mobbin-cli": "workspace:*",
         "@mirage-cli/openrouter": "workspace:*",
@@ -175,7 +179,7 @@
     },
     "packages/callrail-cli": {
       "name": "@mirage-cli/callrail-cli",
-      "version": "0.1.1",
+      "version": "0.1.2",
       "bin": {
         "callrail": "./dist/bin.js",
       },
@@ -213,9 +217,39 @@
         "commander": "^14.0.3",
       },
     },
+    "packages/collaborator": {
+      "name": "@mirage-cli/collaborator",
+      "version": "0.1.0",
+      "dependencies": {
+        "@mirage-cli/core": "workspace:^",
+      },
+      "devDependencies": {
+        "@mirage-cli/collaborator-cli": "workspace:^",
+        "@struktoai/mirage-core": "^0.0.1",
+        "commander": "^14.0.3",
+        "tsup": "^8.5.1",
+      },
+      "peerDependencies": {
+        "@mirage-cli/collaborator-cli": "workspace:^",
+        "@struktoai/mirage-core": ">=0.0.1",
+      },
+      "optionalPeers": [
+        "@struktoai/mirage-core",
+      ],
+    },
+    "packages/collaborator-cli": {
+      "name": "@mirage-cli/collaborator-cli",
+      "version": "0.1.0",
+      "bin": {
+        "collaborator": "./dist/bin.js",
+      },
+      "dependencies": {
+        "commander": "^14.0.3",
+      },
+    },
     "packages/contentdynamite": {
       "name": "@mirage-cli/contentdynamite",
-      "version": "1.0.0",
+      "version": "1.2.0",
       "dependencies": {
         "@mirage-cli/core": "workspace:^",
       },
@@ -235,7 +269,7 @@
     },
     "packages/contentdynamite-cli": {
       "name": "@mirage-cli/contentdynamite-cli",
-      "version": "1.0.0",
+      "version": "1.2.0",
       "bin": {
         "ve-dynamite": "./dist/bin.js",
       },
@@ -246,7 +280,7 @@
     },
     "packages/core": {
       "name": "@mirage-cli/core",
-      "version": "0.1.11",
+      "version": "0.1.12",
       "devDependencies": {
         "commander": "^12.1.0",
         "firecrawl-cli": "^1.18.0",
@@ -279,7 +313,7 @@
     },
     "packages/dataforseo-cli": {
       "name": "@mirage-cli/dataforseo-cli",
-      "version": "0.1.12",
+      "version": "0.2.0",
       "bin": {
         "dfs": "./dist/bin.js",
         "dataforseo": "./dist/bin.js",
@@ -558,6 +592,36 @@
         "commander": "^14.0.3",
       },
     },
+    "packages/medialister": {
+      "name": "@mirage-cli/medialister",
+      "version": "0.1.0",
+      "dependencies": {
+        "@mirage-cli/core": "workspace:^",
+      },
+      "devDependencies": {
+        "@mirage-cli/medialister-cli": "workspace:^",
+        "@struktoai/mirage-core": "^0.0.1",
+        "commander": "^14.0.3",
+        "tsup": "^8.5.1",
+      },
+      "peerDependencies": {
+        "@mirage-cli/medialister-cli": "workspace:^",
+        "@struktoai/mirage-core": ">=0.0.1",
+      },
+      "optionalPeers": [
+        "@struktoai/mirage-core",
+      ],
+    },
+    "packages/medialister-cli": {
+      "name": "@mirage-cli/medialister-cli",
+      "version": "0.1.0",
+      "bin": {
+        "medialister": "./dist/bin.js",
+      },
+      "dependencies": {
+        "commander": "^14.0.3",
+      },
+    },
     "packages/mobbin": {
       "name": "@mirage-cli/mobbin",
       "version": "0.1.1",
@@ -590,7 +654,7 @@
     },
     "packages/openrouter": {
       "name": "@mirage-cli/openrouter",
-      "version": "0.2.0",
+      "version": "0.3.0",
       "dependencies": {
         "@mirage-cli/core": "workspace:^",
       },
@@ -610,7 +674,7 @@
     },
     "packages/openrouter-cli": {
       "name": "@mirage-cli/openrouter-cli",
-      "version": "0.3.0",
+      "version": "0.4.0",
       "bin": {
         "openrouter": "./dist/bin.js",
       },
@@ -802,7 +866,7 @@
     },
     "packages/seogets": {
       "name": "@mirage-cli/seogets",
-      "version": "1.0.2",
+      "version": "1.0.3",
       "dependencies": {
         "@mirage-cli/core": "workspace:^",
       },
@@ -822,7 +886,7 @@
     },
     "packages/seogets-cli": {
       "name": "@mirage-cli/seogets-cli",
-      "version": "0.4.0",
+      "version": "0.5.0",
       "bin": {
         "seogets": "./dist/bin.js",
       },
@@ -1248,6 +1312,10 @@
 
     "@mirage-cli/clarity-cli": ["@mirage-cli/clarity-cli@workspace:packages/clarity-cli"],
 
+    "@mirage-cli/collaborator": ["@mirage-cli/collaborator@workspace:packages/collaborator"],
+
+    "@mirage-cli/collaborator-cli": ["@mirage-cli/collaborator-cli@workspace:packages/collaborator-cli"],
+
     "@mirage-cli/contentdynamite": ["@mirage-cli/contentdynamite@workspace:packages/contentdynamite"],
 
     "@mirage-cli/contentdynamite-cli": ["@mirage-cli/contentdynamite-cli@workspace:packages/contentdynamite-cli"],
@@ -1291,6 +1359,10 @@
     "@mirage-cli/markup": ["@mirage-cli/markup@workspace:packages/markup"],
 
     "@mirage-cli/markup-cli": ["@mirage-cli/markup-cli@workspace:packages/markup-cli"],
+
+    "@mirage-cli/medialister": ["@mirage-cli/medialister@workspace:packages/medialister"],
+
+    "@mirage-cli/medialister-cli": ["@mirage-cli/medialister-cli@workspace:packages/medialister-cli"],
 
     "@mirage-cli/mobbin": ["@mirage-cli/mobbin@workspace:packages/mobbin"],
 

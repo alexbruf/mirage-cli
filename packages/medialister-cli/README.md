@@ -77,7 +77,7 @@ These commands refuse to run without `--yes`:
 | `cart checkout`, `cart external-checkout`, `orders approve-link` (pays the publisher), `orders accept-conditions` (may reserve more) | `orders cancel`, `cart remove-item`, `projects delete`, `campaigns delete`, `webhooks rotate-secret`, `api` with any method but GET |
 
 Without `--yes`, `cart checkout` and `cart external-checkout` print the cart's items, fees and
-total (and what the card would be charged), then stop with
+total (and, for external checkout, an estimate of the card charge: the available-balance shortfall plus the top-up fee, since the overdraft is not used), then stop with
 `Nothing was bought. Re-run with --yes to pay <total>.` The paying organization defaults to
 the only one your key's client balances belong to; pass `--organization <id>` otherwise.
 

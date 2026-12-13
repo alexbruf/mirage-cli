@@ -363,6 +363,36 @@ const CHECKOUT_HINTS: Record<number, string> = {
   422: "the balance does not cover the cart, no card or billing details are saved, or the cart cannot be checked out",
 };
 
+/**
+ * What `external_checkout` will charge the saved card. It does not use the
+ * overdraft, so the base is the available-balance shortfall (`remainingBalance`,
+ * negative), not `topUpQuote.amount` (which is net of the overdraft). The card
+ * also pays the top-up service fee; its rate is taken from `topUpQuote` when the
+ * cart has one, so the result is an estimate.
+ */
+export function externalChargeLine(cart: Row, amount: (v: unknown) => string): string {
+  const remaining = Number(money(cart.remainingBalance));
+  if (cart.remainingBalance === undefined || cart.remainingBalance === null || Number.isNaN(remaining)) {
+    return "card charge unknown: the cart did not report remainingBalance. The card pays any shortfall of the available balance plus the top-up service fee";
+  }
+  if (remaining >= 0) return "the available balance covers the total; the card will not be charged";
+  const shortfall = Math.max(-remaining, 0.5);
+  const quote = (cart.topUpQuote ?? undefined) as Row | undefined;
+  const quoteAmount = Number(money(quote?.amount));
+  const quoteFee = Number(money(quote?.serviceFee));
+  if (quoteAmount > 0 && Number.isFinite(quoteFee)) {
+    const fee = Math.ceil(shortfall * (quoteFee / quoteAmount) * 100) / 100;
+    return (
+      `the saved card will be charged about ${amount((shortfall + fee).toFixed(2))} ` +
+      `(estimate: balance short by ${shortfall.toFixed(2)} + top-up service fee about ${fee.toFixed(2)}; the overdraft is not used)`
+    );
+  }
+  return (
+    `the saved card will be charged at least ${amount(shortfall.toFixed(2))} ` +
+    "(the balance shortfall; the overdraft is not used) plus the top-up service fee"
+  );
+}
+
 async function checkoutPreview(
   client: MedialisterClient,
   cartId: string,
@@ -378,14 +408,7 @@ async function checkoutPreview(
     `cart ${cartId}  status ${cart.status === 0 ? "open" : String(cart.status)}  organization ${organization}`,
     `subtotal ${amount(cart.subTotal)}  client fee ${amount(cart.clientFee)}  total ${amount(cart.total)}`,
   ];
-  if (external) {
-    const quote = cart.topUpQuote as Row | undefined;
-    if (quote && money(quote.amount) !== undefined) {
-      lines.push(`the saved card will be charged ${amount(quote.amount)} (balance short by ${money(cart.remainingBalance)})`);
-    } else {
-      lines.push("the balance covers the total; the card will not be charged");
-    }
-  }
+  if (external) lines.push(externalChargeLine(cart, amount));
   console.log(lines.join("\n"));
   return amount(cart.total);
 }

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { buildProgram, offerQuery } from "../src/cli.ts";
+import { buildProgram, externalChargeLine, offerQuery } from "../src/cli.ts";
 import { ApiError, MedialisterClient, idOf, iri, retryAfterMs, toPage } from "../src/client.ts";
 
 interface Call {
@@ -335,8 +335,23 @@ describe("cart", () => {
   test("external-checkout preview says what the card pays", async () => {
     mockFetch(cartHandler);
     await expect(run("cart", "external-checkout", "c1", "--customer", "cust-9")).rejects.toThrow(/Nothing was bought/);
-    expect(out.join("\n")).toContain("card will be charged 70.00 USD");
+    expect(out.join("\n")).toContain("card will be charged at least 70.00 USD");
+    expect(out.join("\n")).toContain("plus the top-up service fee");
     expect(calls.some((c) => c.method === "POST")).toBe(false);
+  });
+
+  test("external charge uses the available-balance shortfall, not the overdraft-net quote", () => {
+    const usd = (v: unknown) => `${v} USD`;
+    // Overdraft makes the quote smaller than the real shortfall; fee rate 3% comes from the quote.
+    const line = externalChargeLine(
+      { remainingBalance: "-100.00", topUpQuote: { amount: "50.00", serviceFee: "1.50", totalCharge: "51.50" } },
+      usd,
+    );
+    expect(line).toContain("about 103.00 USD");
+    expect(line).toContain("estimate");
+    expect(externalChargeLine({ remainingBalance: "0" }, usd)).toContain("will not be charged");
+    expect(externalChargeLine({ remainingBalance: "-0.20" }, usd)).toContain("at least 0.50 USD");
+    expect(externalChargeLine({}, usd)).toContain("card charge unknown");
   });
 
   test("402 at checkout explains that nothing was charged", async () => {

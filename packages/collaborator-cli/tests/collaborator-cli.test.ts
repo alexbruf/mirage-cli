@@ -339,6 +339,14 @@ describe("money and destructive actions need --yes", () => {
     expect(calls.some((c) => c.method === "POST")).toBe(false);
   });
 
+  test("cart complete never pays for a partially read cart", async () => {
+    // The cart reports more pages than the fetch cap (50 x 100 positions).
+    handler = (c) => ({ json: page(cart, Number(c.url.searchParams.get("page") ?? 1), 51) });
+    const r = await run("cart", "complete", "--all-valid", "--yes");
+    expect(r.error?.message).toContain("could not be read in full");
+    expect(calls.some((c) => c.method === "POST")).toBe(false);
+  });
+
   test("cart remove and deal actions need --yes", async () => {
     expect((await run("cart", "remove", "1", "2")).error?.message).toContain("--yes");
     expect((await run("deals", "action", "5", "approve")).error?.message).toContain("--yes");

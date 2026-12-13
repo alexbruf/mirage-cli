@@ -253,8 +253,24 @@ function sumMoney(items: Row[]): string {
   return `${(cents / 100).toFixed(2)} ${currency}`.trim();
 }
 
-async function allCartItems(client: CollaboratorClient, language?: string): Promise<{ items: Row[]; summary?: Row }> {
-  const page = await client.list("/cart/list", { per_page: 100, language }, { all: true, maxPages: 10 });
+const CART_MAX_PAGES = 50;
+
+/**
+ * The whole cart, for `cart update` and the paying `cart complete`. Never a
+ * partial cart: if the pages run past the cap, fail instead of acting on (or
+ * paying for) only the first part.
+ */
+export async function allCartItems(
+  client: CollaboratorClient,
+  language?: string,
+): Promise<{ items: Row[]; summary?: Row }> {
+  const page = await client.list("/cart/list", { per_page: 100, language }, { all: true, maxPages: CART_MAX_PAGES });
+  if (page.truncated) {
+    throw new Error(
+      `The cart has more than ${CART_MAX_PAGES * 100} positions, so it could not be read in full. ` +
+        "Nothing was changed. Remove positions or order them in smaller batches in the Collaborator dashboard.",
+    );
+  }
   return { items: page.items, summary: page.summary as Row | undefined };
 }
 

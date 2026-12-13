@@ -339,6 +339,14 @@ describe("money and destructive actions need --yes", () => {
     expect(calls.some((c) => c.method === "POST")).toBe(false);
   });
 
+  test("--max-pages and --page must be whole numbers of 1 or more", async () => {
+    for (const args of [["--all", "--max-pages", "0"], ["--all", "--max-pages", "abc"], ["--page", "0"]]) {
+      const r = await run("creators", "search", ...args);
+      expect(r.error?.message).toMatch(/whole number of 1 or more/);
+    }
+    expect(calls).toHaveLength(0);
+  });
+
   test("cart complete never pays for a partially read cart", async () => {
     // The cart reports more pages than the fetch cap (50 x 100 positions).
     handler = (c) => ({ json: page(cart, Number(c.url.searchParams.get("page") ?? 1), 51) });

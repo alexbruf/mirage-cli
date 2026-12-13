@@ -15,7 +15,7 @@ import {
   type Query,
   type Row,
 } from "./client.ts";
-import { CREATOR_FILTERS, CREATOR_SORTS, collect, creatorQuery, flagName, parseIntStrict } from "./filters.ts";
+import { CREATOR_FILTERS, CREATOR_SORTS, collect, creatorQuery, flagName } from "./filters.ts";
 import { readJsonArg, readTextFile } from "./files.ts";
 import { parseFormat, render } from "./format.ts";
 
@@ -92,12 +92,12 @@ function withPaging(cmd: Command): Command {
     .addOption(new Option("--page <n>", "page number, from 1"))
     .addOption(new Option("--per-page <n>", "items per page").choices(PER_PAGE))
     .option("--all", "follow every page (per page 100 unless --per-page)")
-    .option("--max-pages <n>", "page cap for --all", "20");
+    .option("--max-pages <n>", "page cap for --all", (v: string) => intArg(v, "--max-pages"), 20);
 }
 
 function pageQuery(o: Opts): Query {
   return {
-    page: o.page !== undefined ? parseIntStrict(String(o.page), "page") : undefined,
+    page: o.page !== undefined ? intArg(String(o.page), "--page") : undefined,
     per_page: o.perPage ?? (o.all ? 100 : undefined),
     language: o.language,
   };

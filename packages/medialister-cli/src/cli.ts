@@ -635,11 +635,10 @@ export function buildProgram(): Command {
       .command("add <cart> <offer>")
       .description("Add an offer (uuid or /api/formats/<id>) to a cart")
       .option("--qty <n>", "how many items, 1-50 (each becomes an order)", int("--qty", 1, 50), 1)
-      .option("--campaign <id>", "campaign the items are booked for"),
+      .requiredOption("--campaign <id>", "campaign the items are booked for (required by the API)"),
     "json",
   ).action(async (id: string, offer: string, o: any) => {
-    const body: Row = { product: iri("formats", offer), qty: o.qty };
-    if (o.campaign) body.campaign = iri("campaigns", o.campaign);
+    const body: Row = { product: iri("formats", offer), qty: o.qty, campaign: iri("campaigns", o.campaign) };
     printOne(
       await getClient().request("POST", `/api/carts/${encodeURIComponent(idOf(id))}/cart_items`, { body }),
       o.format,
@@ -649,11 +648,13 @@ export function buildProgram(): Command {
     cart
       .command("add-batch <cart> <offers...>")
       .description("Add several offers at once (all or nothing)")
-      .option("--campaign <id>", "campaign the items are booked for"),
+      .requiredOption("--campaign <id>", "campaign the items are booked for (required by the API)"),
     "json",
   ).action(async (id: string, offerIds: string[], o: any) => {
-    const body: Row = { cartItems: offerIds.map((x) => ({ product: iri("formats", x) })) };
-    if (o.campaign) body.campaign = iri("campaigns", o.campaign);
+    const body: Row = {
+      cartItems: offerIds.map((x) => ({ product: iri("formats", x) })),
+      campaign: iri("campaigns", o.campaign),
+    };
     printOne(
       await getClient().request("POST", `/api/carts/${encodeURIComponent(idOf(id))}/cart_items/batch_create`, {
         body,
@@ -1054,6 +1055,9 @@ export function buildProgram(): Command {
     .action(async (method: string, path: string, o: any) => {
       const m = method.toUpperCase();
       if (!["GET", "POST", "PATCH", "PUT", "DELETE"].includes(m)) throw new Error(`Unsupported method ${method}.`);
+      if (/^[a-z][a-z0-9+.-]*:/i.test(path) || path.startsWith("//")) {
+        throw new Error(`Pass a path such as /api/orders, not a full URL: ${path}`);
+      }
       if (m !== "GET") requireYes(o, `${m} ${path} may change data or spend money.`);
       const query: Query = {};
       for (const kv of o.query ?? []) {

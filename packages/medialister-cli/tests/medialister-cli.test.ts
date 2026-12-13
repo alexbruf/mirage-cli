@@ -77,6 +77,15 @@ describe("client", () => {
     expect(calls[0]!.url.toString()).toBe("https://staging.example.com/api/balances");
   });
 
+  test("url() only follows absolute links on the API's own origin", () => {
+    const client = new MedialisterClient({ apiKey: "k" });
+    expect(client.url("https://api.medialister.com/api/orders?page=2")).toBe(
+      "https://api.medialister.com/api/orders?page=2",
+    );
+    expect(() => client.url("https://attacker.example/api/orders")).toThrow(/Refusing to send the API key/);
+    expect(() => client.url("//attacker.example/x")).toThrow(/Refusing to send the API key/);
+  });
+
   test("missing key throws a hint instead of exiting", async () => {
     delete process.env.MEDIALISTER_API_KEY;
     await expect(run("balance")).rejects.toThrow(/MEDIALISTER_API_KEY.*API keys/s);
@@ -355,6 +364,23 @@ describe("cart", () => {
     expect(calls[0]!.body).toEqual({ product: "/api/formats/f1", qty: 2, campaign: "/api/campaigns/camp" });
   });
 
+  test("add and add-batch require --campaign (the API requires it since 2026-12-08)", () => {
+    const cart = buildProgram().commands.find((c) => c.name() === "cart")!;
+    for (const name of ["add", "add-batch"]) {
+      const opt = cart.commands.find((c) => c.name() === name)!.options.find((o) => o.long === "--campaign")!;
+      expect(opt.mandatory).toBe(true);
+    }
+  });
+
+  test("add-batch sends every offer and the campaign", async () => {
+    mockFetch(() => json({}));
+    await run("cart", "add-batch", "c1", "f1", "f2", "--campaign", "camp");
+    expect(calls[0]!.body).toEqual({
+      cartItems: [{ product: "/api/formats/f1" }, { product: "/api/formats/f2" }],
+      campaign: "/api/campaigns/camp",
+    });
+  });
+
   test("update-items builds one entry per item", async () => {
     mockFetch(() => json({}));
     await run("cart", "update-items", "i1", "i2", "--exclude");
@@ -373,6 +399,14 @@ describe("api", () => {
     await run("api", "GET", "orders", "-q", "tags[]=a", "-q", "tags[]=b");
     expect(calls[0]!.url.pathname).toBe("/api/orders");
     expect(calls[0]!.url.searchParams.getAll("tags[]")).toEqual(["a", "b"]);
+  });
+
+  test("refuses full URLs, so the key never leaves the API host", async () => {
+    mockFetch(() => json({}));
+    for (const path of ["https://attacker.example/x", "//attacker.example/x", "HTTP://attacker.example"]) {
+      await expect(run("api", "GET", path)).rejects.toThrow(/not a full URL/);
+    }
+    expect(calls).toHaveLength(0);
   });
 
   test("POST needs --yes", async () => {

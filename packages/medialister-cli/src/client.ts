@@ -63,8 +63,17 @@ export class MedialisterClient {
     this.sleep = opts.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms)));
   }
 
+  /**
+   * Absolute URLs (e.g. a `hydra:next` link) are accepted only on the API's own
+   * origin: every request carries the `apikey` header, so a foreign host must
+   * never be reachable through here.
+   */
   url(path: string, query?: Query): string {
-    const url = new URL(path.startsWith("http") ? path : `${this.baseUrl}${path.startsWith("/") ? "" : "/"}${path}`);
+    const absolute = /^[a-z][a-z0-9+.-]*:/i.test(path) || path.startsWith("//");
+    const url = new URL(absolute ? path : `${this.baseUrl}${path.startsWith("/") ? "" : "/"}${path}`, this.baseUrl);
+    if (url.origin !== new URL(this.baseUrl).origin) {
+      throw new Error(`Refusing to send the API key to ${url.origin}; only ${new URL(this.baseUrl).origin} is allowed.`);
+    }
     for (const [k, v] of Object.entries(query ?? {})) {
       if (v === undefined) continue;
       if (Array.isArray(v)) for (const item of v) url.searchParams.append(k, item);

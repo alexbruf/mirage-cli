@@ -40,6 +40,8 @@
         "@mirage-cli/openrouter": "workspace:*",
         "@mirage-cli/openrouter-cli": "workspace:*",
         "@mirage-cli/oura": "workspace:*",
+        "@mirage-cli/posthog": "workspace:*",
+        "@mirage-cli/posthog-cli": "workspace:*",
         "@mirage-cli/presscart": "workspace:*",
         "@mirage-cli/pulse": "workspace:*",
         "@mirage-cli/radar": "workspace:*",
@@ -713,6 +715,36 @@
         "commander": "^14.0.3",
       },
     },
+    "packages/posthog": {
+      "name": "@mirage-cli/posthog",
+      "version": "0.1.0",
+      "dependencies": {
+        "@mirage-cli/core": "workspace:^",
+      },
+      "devDependencies": {
+        "@mirage-cli/posthog-cli": "workspace:^",
+        "@struktoai/mirage-core": "^0.0.1",
+        "commander": "^14.0.3",
+        "tsup": "^8.5.1",
+      },
+      "peerDependencies": {
+        "@mirage-cli/posthog-cli": "workspace:^",
+        "@struktoai/mirage-core": ">=0.0.1",
+      },
+      "optionalPeers": [
+        "@struktoai/mirage-core",
+      ],
+    },
+    "packages/posthog-cli": {
+      "name": "@mirage-cli/posthog-cli",
+      "version": "0.1.0",
+      "bin": {
+        "posthog": "./dist/bin.js",
+      },
+      "dependencies": {
+        "commander": "^14.0.3",
+      },
+    },
     "packages/presscart": {
       "name": "@mirage-cli/presscart",
       "version": "0.1.10",
@@ -1375,6 +1407,10 @@
     "@mirage-cli/oura": ["@mirage-cli/oura@workspace:packages/oura"],
 
     "@mirage-cli/oura-cli": ["@mirage-cli/oura-cli@workspace:packages/oura-cli"],
+
+    "@mirage-cli/posthog": ["@mirage-cli/posthog@workspace:packages/posthog"],
+
+    "@mirage-cli/posthog-cli": ["@mirage-cli/posthog-cli@workspace:packages/posthog-cli"],
 
     "@mirage-cli/presscart": ["@mirage-cli/presscart@workspace:packages/presscart"],
 

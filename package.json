@@ -58,6 +58,8 @@
     "@mirage-cli/medialister-cli": "workspace:*",
     "@mirage-cli/mobbin": "workspace:*",
     "@mirage-cli/mobbin-cli": "workspace:*",
+    "@mirage-cli/posthog": "workspace:*",
+    "@mirage-cli/posthog-cli": "workspace:*",
     "@mirage-cli/openrouter": "workspace:*",
     "@mirage-cli/openrouter-cli": "workspace:*",
     "@mirage-cli/oura": "workspace:*",

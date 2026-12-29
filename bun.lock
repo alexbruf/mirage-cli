@@ -53,6 +53,8 @@
         "@mirage-cli/timing": "workspace:*",
         "@mirage-cli/ve-fanout": "workspace:*",
         "@mirage-cli/ve-fanout-cli": "workspace:*",
+        "@mirage-cli/vercel": "workspace:*",
+        "@mirage-cli/vercel-cli": "workspace:*",
         "@mirage-cli/windsor": "workspace:*",
         "@mirage-cli/windsor-cli": "workspace:*",
         "@struktoai/mirage-core": "^0.0.1",
@@ -898,7 +900,7 @@
     },
     "packages/seogets": {
       "name": "@mirage-cli/seogets",
-      "version": "1.0.3",
+      "version": "1.0.4",
       "dependencies": {
         "@mirage-cli/core": "workspace:^",
       },
@@ -918,7 +920,7 @@
     },
     "packages/seogets-cli": {
       "name": "@mirage-cli/seogets-cli",
-      "version": "0.5.0",
+      "version": "0.6.0",
       "bin": {
         "seogets": "./dist/bin.js",
       },
@@ -1016,6 +1018,36 @@
       "dependencies": {
         "commander": "^14.0.3",
         "open": "^11.0.0",
+      },
+    },
+    "packages/vercel": {
+      "name": "@mirage-cli/vercel",
+      "version": "0.1.0",
+      "dependencies": {
+        "@mirage-cli/core": "workspace:^",
+      },
+      "devDependencies": {
+        "@mirage-cli/vercel-cli": "workspace:^",
+        "@struktoai/mirage-core": "^0.0.1",
+        "commander": "^14.0.3",
+        "tsup": "^8.5.1",
+      },
+      "peerDependencies": {
+        "@mirage-cli/vercel-cli": "workspace:^",
+        "@struktoai/mirage-core": ">=0.0.1",
+      },
+      "optionalPeers": [
+        "@struktoai/mirage-core",
+      ],
+    },
+    "packages/vercel-cli": {
+      "name": "@mirage-cli/vercel-cli",
+      "version": "0.1.0",
+      "bin": {
+        "vercel-metrics": "./dist/bin.js",
+      },
+      "dependencies": {
+        "commander": "^14.0.3",
       },
     },
     "packages/windsor": {
@@ -1447,6 +1479,10 @@
     "@mirage-cli/ve-fanout": ["@mirage-cli/ve-fanout@workspace:packages/ve-fanout"],
 
     "@mirage-cli/ve-fanout-cli": ["@mirage-cli/ve-fanout-cli@workspace:packages/ve-fanout-cli"],
+
+    "@mirage-cli/vercel": ["@mirage-cli/vercel@workspace:packages/vercel"],
+
+    "@mirage-cli/vercel-cli": ["@mirage-cli/vercel-cli@workspace:packages/vercel-cli"],
 
     "@mirage-cli/windsor": ["@mirage-cli/windsor@workspace:packages/windsor"],
 

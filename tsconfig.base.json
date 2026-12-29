@@ -41,6 +41,8 @@
       "@mirage-cli/mobbin-cli/*": ["./packages/mobbin-cli/src/*"],
       "@mirage-cli/posthog-cli": ["./packages/posthog-cli/src/index.ts"],
       "@mirage-cli/posthog-cli/*": ["./packages/posthog-cli/src/*"],
+      "@mirage-cli/vercel-cli": ["./packages/vercel-cli/src/index.ts"],
+      "@mirage-cli/vercel-cli/*": ["./packages/vercel-cli/src/*"],
       "@mirage-cli/radar-cli": ["./packages/radar-cli/src/index.ts"],
       "@mirage-cli/radar-cli/*": ["./packages/radar-cli/src/*"],
       "@mirage-cli/pulse-cli": ["./packages/pulse-cli/src/index.ts"],

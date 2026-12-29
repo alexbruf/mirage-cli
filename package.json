@@ -74,6 +74,8 @@
     "@mirage-cli/timing": "workspace:*",
     "@mirage-cli/ve-fanout": "workspace:*",
     "@mirage-cli/ve-fanout-cli": "workspace:*",
+    "@mirage-cli/vercel": "workspace:*",
+    "@mirage-cli/vercel-cli": "workspace:*",
     "@mirage-cli/windsor": "workspace:*",
     "@mirage-cli/windsor-cli": "workspace:*",
     "@struktoai/mirage-core": "^0.0.1",

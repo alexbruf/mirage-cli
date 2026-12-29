@@ -36,6 +36,8 @@ Wrap any Commander.js TS CLI as an importable `@mirage-cli/<vendor>` package for
 | `@mirage-cli/mobbin` | Thin Mirage wrapper around `@mirage-cli/mobbin-cli`, exposing the global `mobbin` command. |
 | `@mirage-cli/posthog-cli` | PostHog MCP with live tool discovery, HogQL, OAuth login and automatic token refresh. |
 | `@mirage-cli/posthog` | Mirage wrapper for `posthog` with a host-injected access token. |
+| `@mirage-cli/vercel-cli` | Read-only Vercel Observability CLI (`vercel-metrics`): AI crawler and assistant traffic by bot, page and status, plus queries over any Vercel metric. |
+| `@mirage-cli/vercel` | Mirage wrapper around `@mirage-cli/vercel-cli`: `buildProgram` + `vercelCommand` + `vercelResource`. |
 
 **Source packages vs wrapper packages.** A `*-cli` package is the CLI itself (the binary + its programmatic API). A `@mirage-cli/<vendor>` package is the thin adapter that surfaces it as `buildProgram` + `<vendor>Command` for mirage / worker consumption.
 

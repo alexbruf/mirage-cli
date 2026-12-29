@@ -407,6 +407,37 @@ export function buildProgram(): Command {
     },
   );
 
+  // ── generative-ai ──────────────────────────────────────────────────
+  const generativeAi = addFormatFlags(
+    program
+      .command("generative-ai <site> <start_date> <end_date> [dimensions]")
+      .description(
+        "Google generative AI search clicks, impressions and CTR (MCP: get_generative_ai_performance). " +
+          "<dimensions> is a comma-separated subset of date,page,country,device,contentGroup. " +
+          "Google has no query or position data for it. Limited to the last 16 months.",
+      )
+      .option("--metrics <list>", "comma-separated metrics: clicks,impressions,ctr (default all)")
+      .option("--filters <json>", "JSON array of filters on page, country or device")
+      .option("--raw", "emit the upstream envelope instead of typed rows"),
+  );
+  addRowLimitFlag(generativeAi, "page").action(
+    async (
+      site: string,
+      start: string,
+      end: string,
+      dims: string | undefined,
+      opts: PerfOpts,
+      cmd: Command,
+    ) => {
+      const args = performanceArgs({ property: site }, start, end, dims, opts);
+      const result = await newClient(cmd.optsWithGlobals()).callTool(
+        "get_generative_ai_performance",
+        args,
+      );
+      writePerformance(result, opts);
+    },
+  );
+
   // ── portfolio ──────────────────────────────────────────────────────
   const portfolio = program
     .command("portfolio")

@@ -113,12 +113,17 @@ export class LocalSeoClient {
     if (!confirm || field(quote, "status") !== "confirmation_required") return quote;
 
     const estimate = field(quote, "estimate");
+    const usd = usdFromMicros(field(estimate, "estimatedMicros"));
     if (field(estimate, "enoughBalance") === false) {
       throw new LocalSeoApiError(
         0,
-        `not run: the DataForSEO balance does not cover the estimated $${String(field(estimate, "estimatedUsd"))}`,
+        `not run: the DataForSEO balance does not cover the estimated $${usd ?? "?"}`,
         "insufficient_balance",
       );
+    }
+    // Spend only on a complete quote: a stated price and a balance that covers it.
+    if (usd === null || field(estimate, "enoughBalance") !== true) {
+      throw new LocalSeoApiError(0, "not run: LocalSEO.to did not return a price and a balance check", "api");
     }
     let result: unknown;
     try {
@@ -139,7 +144,7 @@ export class LocalSeoClient {
     if (field(result, "status") !== "confirmation_required") {
       reportCost({
         provider: "localseo",
-        usd: usdFromMicros(field(result, "costMicros")) ?? usdFromMicros(field(estimate, "estimatedMicros")),
+        usd: usdFromMicros(field(result, "costMicros")) ?? usd,
       });
     }
     return result;

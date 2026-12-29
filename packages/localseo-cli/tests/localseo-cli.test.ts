@@ -156,6 +156,20 @@ describe("spending", () => {
   });
 
   test.each([
+    ["no estimate", { status: "confirmation_required" }],
+    ["no price", quote({ estimatedMicros: undefined })],
+    ["no balance check", quote({ enoughBalance: undefined })],
+    ["an unknown balance", quote({ enoughBalance: null })],
+  ])("does not spend on a quote with %s", async (_name, partial) => {
+    const calls = stub(() => reply(partial));
+    const r = await localseo(["grids", "scan", "g1", "--confirm"]);
+    expect(r.exitCode).toBe(1);
+    expect(r.err).toContain("not run");
+    expect(calls).toHaveLength(1);
+    expect(r.costs).toEqual([]);
+  });
+
+  test.each([
     ["a dropped connection", () => { throw new TypeError("socket closed"); }],
     ["a 502", () => new Response("bad gateway", { status: 502 })],
   ])("%s during the paid call is not retried and warns about billing", async (_name, broken) => {
@@ -183,6 +197,15 @@ describe("schedules", () => {
       businessId: "b1", keywords: ["plumber", "drain cleaning"], size: 5, radius: 2.5, radiusUnit: "mi",
       schedule: "none", runNow: true,
     });
+  });
+
+  test("--no-run creates the grid in one free call, without --confirm", async () => {
+    // The server creates at once when runNow is false; it quotes only for a run.
+    const calls = stub((seen) => reply(seen.args.runNow === false ? { gridId: "g9" } : quote()));
+    const r = await localseo(["grids", "create", "b1", "plumber", "--size", "5", "--radius", "2", "--no-run"]);
+    expect(JSON.parse(r.out)).toEqual({ gridId: "g9" });
+    expect(calls).toHaveLength(1);
+    expect(r.costs).toEqual([]);
   });
 
   test("anything that adds scheduled runs needs --confirm", async () => {

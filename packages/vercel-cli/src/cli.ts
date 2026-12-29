@@ -305,7 +305,7 @@ export function buildProgram(): Command {
       const scope = await resolveScope(client, o);
 
       const unique = [...new Set(ids)];
-      const names = aliases(unique);
+      const names = aliases(unique, o.groupBy);
       const specs = await Promise.all(
         unique.map(async (id): Promise<MetricSpec> => {
           const found = await client.schema(scope.ownerId, { search: id, activeSince: activeSince(range.start) });
@@ -363,13 +363,14 @@ Defaults: VERCEL_TEAM, VERCEL_PROJECT.
 
 function parseFormulas(pairs: string[]): Record<string, string> | undefined {
   if (!pairs.length) return undefined;
-  return Object.fromEntries(
-    pairs.map((p) => {
-      const m = /^([A-Za-z_]\w{0,63})=(.+)$/s.exec(p);
-      if (!m) throw new Error(`--formula "${p}" must look like name=expression.`);
-      return [m[1]!, m[2]!.trim()];
-    }),
-  );
+  const out = new Map<string, string>();
+  for (const p of pairs) {
+    const m = /^([A-Za-z_]\w{0,63})=(.+)$/s.exec(p);
+    if (!m) throw new Error(`--formula "${p}" must look like name=expression.`);
+    if (out.has(m[1]!)) throw new Error(`--formula "${m[1]}" is defined twice. Give each formula its own name.`);
+    out.set(m[1]!, m[2]!.trim());
+  }
+  return Object.fromEntries(out);
 }
 
 /** Custom metrics are only listed if active since this time; Vercel caps it at 90 days. */

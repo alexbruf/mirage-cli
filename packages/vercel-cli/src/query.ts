@@ -110,9 +110,15 @@ export function trafficMetrics(
   };
 }
 
-/** Short, unique, valid aliases: `vercel.ai_traffic.crawler.count` → `crawler`. */
-export function aliases(ids: string[]): string[] {
-  const used = new Set<string>();
+/** Rejected by Vercel as aliases, or used by `toRows` for its own columns. */
+const RESERVED = ["timestamp", "__series_remainder", "project", "isRemainder", ...Object.getOwnPropertyNames(Object.prototype)];
+
+/**
+ * Short, unique, valid aliases: `vercel.ai_traffic.crawler.count` → `crawler`.
+ * `taken` holds names Vercel won't allow in this query (its groupBy fields).
+ */
+export function aliases(ids: string[], taken: string[] = []): string[] {
+  const used = new Set<string>([...RESERVED, ...taken]);
   return ids.map((id) => {
     const parts = id.replace(/^vercel\./, "").replace(/\.count$/, "").split(".");
     for (let n = 1; ; n++) {

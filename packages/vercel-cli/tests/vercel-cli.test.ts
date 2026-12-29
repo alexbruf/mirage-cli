@@ -212,6 +212,11 @@ describe("query", () => {
     });
   });
 
+  test("refuses two formulas with one name", async () => {
+    await expect(run("query", "vercel.ai_traffic.count", ...P, "--formula", "r=ai_traffic", "--formula", "r=ai_traffic * 2")).rejects.toThrow("defined twice");
+    expect(calls).toEqual([]);
+  });
+
   test("unknown metric or aggregation", async () => {
     await expect(run("query", "ai_traffic", ...P)).rejects.toThrow("Did you mean: vercel.ai_traffic.count");
     await expect(run("query", "vercel.ai_traffic.count", ...P, "-a", "p95")).rejects.toThrow("doesn't support p95");
@@ -251,6 +256,8 @@ describe("helpers", () => {
 
   test("aliases stay unique", () => {
     expect(aliases(["vercel.ai_traffic.count", "vercel.a.x.count", "vercel.b.x.count", "db.time-ms"])).toEqual(["ai_traffic", "x", "b_x", "time_ms"]);
+    expect(aliases(["constructor.count", "timestamp.count", "db.project"])).toEqual(["constructor_2", "timestamp_2", "db_project"]);
+    expect(aliases(["app.route"], ["route"])).toEqual(["app_route"]);
   });
 
   test("default aggregation", () => {

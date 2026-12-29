@@ -79,6 +79,8 @@
       "@mirage-cli/collaborator-cli/*": ["./packages/collaborator-cli/src/*"],
       "@mirage-cli/localfalcon-cli": ["./packages/localfalcon-cli/src/index.ts"],
       "@mirage-cli/localfalcon-cli/*": ["./packages/localfalcon-cli/src/*"],
+      "@mirage-cli/localseo-cli": ["./packages/localseo-cli/src/index.ts"],
+      "@mirage-cli/localseo-cli/*": ["./packages/localseo-cli/src/*"],
       "@mirage-cli/openrouter-cli": ["./packages/openrouter-cli/src/index.ts"],
       "@mirage-cli/openrouter-cli/*": ["./packages/openrouter-cli/src/*"],
       "@mirage-cli/rapidurlindexer-cli": ["./packages/rapidurlindexer-cli/src/index.ts"],

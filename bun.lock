@@ -29,6 +29,8 @@
         "@mirage-cli/ics": "workspace:*",
         "@mirage-cli/localfalcon": "workspace:*",
         "@mirage-cli/localfalcon-cli": "workspace:*",
+        "@mirage-cli/localseo": "workspace:*",
+        "@mirage-cli/localseo-cli": "workspace:*",
         "@mirage-cli/looker": "workspace:*",
         "@mirage-cli/looker-cli": "workspace:*",
         "@mirage-cli/markup": "workspace:*",
@@ -529,6 +531,37 @@
       "version": "0.1.2",
       "bin": {
         "localfalcon": "./dist/bin.js",
+      },
+      "dependencies": {
+        "@mirage-cli/core": "workspace:^",
+        "commander": "^14.0.3",
+      },
+    },
+    "packages/localseo": {
+      "name": "@mirage-cli/localseo",
+      "version": "0.1.0",
+      "dependencies": {
+        "@mirage-cli/core": "workspace:^",
+      },
+      "devDependencies": {
+        "@mirage-cli/localseo-cli": "workspace:^",
+        "@struktoai/mirage-core": "^0.0.1",
+        "commander": "^14.0.3",
+        "tsup": "^8.5.1",
+      },
+      "peerDependencies": {
+        "@mirage-cli/localseo-cli": "workspace:^",
+        "@struktoai/mirage-core": ">=0.0.1",
+      },
+      "optionalPeers": [
+        "@struktoai/mirage-core",
+      ],
+    },
+    "packages/localseo-cli": {
+      "name": "@mirage-cli/localseo-cli",
+      "version": "0.1.0",
+      "bin": {
+        "localseo": "./dist/bin.js",
       },
       "dependencies": {
         "@mirage-cli/core": "workspace:^",
@@ -1415,6 +1448,10 @@
     "@mirage-cli/localfalcon": ["@mirage-cli/localfalcon@workspace:packages/localfalcon"],
 
     "@mirage-cli/localfalcon-cli": ["@mirage-cli/localfalcon-cli@workspace:packages/localfalcon-cli"],
+
+    "@mirage-cli/localseo": ["@mirage-cli/localseo@workspace:packages/localseo"],
+
+    "@mirage-cli/localseo-cli": ["@mirage-cli/localseo-cli@workspace:packages/localseo-cli"],
 
     "@mirage-cli/looker": ["@mirage-cli/looker@workspace:packages/looker"],
 

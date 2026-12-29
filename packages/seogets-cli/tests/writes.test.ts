@@ -311,6 +311,24 @@ describe("new read options", () => {
     ]);
   });
 
+  test("generative-ai works without --allow-write", async () => {
+    callTool.mockResolvedValue({ property: SITE, note: "" });
+    await run(["generative-ai", SITE, ...WINDOW, "page,device", "--metrics", "clicks,ctr", "--row-limit", "10"]);
+    expect(callTool.mock.calls).toEqual([
+      [
+        "get_generative_ai_performance",
+        {
+          property: SITE,
+          start_date: WINDOW[0],
+          end_date: WINDOW[1],
+          dimensions: ["page", "device"],
+          metrics: ["clicks", "ctr"],
+          row_limit: 10,
+        },
+      ],
+    ]);
+  });
+
   test("redirects list and setup status are reads", async () => {
     callTool.mockResolvedValue({ property: SITE, redirects: [] });
     await run(["redirects", "list", SITE]);

@@ -49,6 +49,35 @@ describe("performanceRows", () => {
     expect(rows).toEqual([{ sessionSourceMedium: "google / organic", sessions: 120 }]);
   });
 
+  // Without dimensions the server starts the totals row with an extra empty cell.
+  test("lines totals up with their columns despite the leading empty cell", () => {
+    const rows = performanceRows({
+      data: "clicks\timpressions\tctr\tposition\n\t2809\t217048\t1.29\t17.48",
+      property: "sc-domain:example.com",
+    });
+    expect(rows).toEqual([{ clicks: 2809, impressions: 217048, ctr: 1.29, position: 17.48 }]);
+  });
+
+  test("reads totals for a single metric", () => {
+    expect(performanceRows({ data: "clicks\n\t344", property: "sc-domain:example.com" })).toEqual([
+      { clicks: 344 },
+    ]);
+    expect(performanceRows({ data: "sessions\n\t120", property: "sc-domain:example.com" })).toEqual([
+      { sessions: 120 },
+    ]);
+  });
+
+  test("keeps a row whose dimension value is empty", () => {
+    const rows = performanceRows({
+      data: "contentGroup\tclicks\timpressions\n\t5\t90\nBlog\t7\t120",
+      property: "sc-domain:example.com",
+    });
+    expect(rows).toEqual([
+      { contentGroup: "", clicks: 5, impressions: 90 },
+      { contentGroup: "Blog", clicks: 7, impressions: 120 },
+    ]);
+  });
+
   test("keeps the portfolio site dimension", () => {
     const rows = performanceRows({
       data: "site\tclicks\timpressions\nsc-domain:example.com\t116\t10466",

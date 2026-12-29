@@ -166,15 +166,19 @@ export function parseGscTsv(value: string): GscRow[] {
   const text = stripCodeFence(value);
   if (!text) return [];
   const lines = text.split(/\r?\n/).filter((line) => line.trim() !== "");
-  if (lines.length < 2 || !lines[0]?.includes("\t")) return [];
+  if (lines.length < 2 || !lines[0]) return [];
 
   const headers = lines[0].split("\t").map(normalizeHeader);
+  // Totals for one metric have a one-column header; any other single column is not a table.
+  if (headers.length === 1 && !NUMERIC_COLUMNS.has(headers[0] ?? "")) return [];
   if (!headers.some((header) => header === "query" || header === "page" || NUMERIC_COLUMNS.has(header))) {
     return [];
   }
 
   return lines.slice(1).map((line) => {
     const cells = line.split("\t");
+    // Without dimensions the server starts the totals row with an extra empty cell.
+    if (cells.length === headers.length + 1 && cells[0] === "") cells.shift();
     const row: GscRow = {};
     for (let index = 0; index < headers.length; index += 1) {
       const key = headers[index];

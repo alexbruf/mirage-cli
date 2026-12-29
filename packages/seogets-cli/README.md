@@ -13,6 +13,7 @@ seogets perf example.com 2026-04-01 2026-04-29 date               # GSC + GA4 ro
 seogets perf example.com 2026-04-01 2026-04-29 sessionSourceMedium --metrics sessions,keyEvents
 seogets perf example.com 2026-04-01 2026-04-29 query --row-limit 5000
 seogets discover example.com 2026-04-01 2026-04-29 page           # Google Discover
+seogets generative-ai example.com 2026-04-01 2026-04-29 page      # Google generative AI search
 seogets portfolio list
 seogets portfolio perf "Roofing Sites" 2026-04-01 2026-04-29 site
 seogets changes example.com --from 2026-04-01 --types content_changed,google_updates
@@ -46,8 +47,8 @@ JSON-RPC 2.0 over Streamable HTTP. The endpoint returns SSE-encoded responses (`
 Every command supports `-f, --format <fmt>` (`ascii` | `json` | `csv` | `markdown` | `ndjson`) and `-o, --output <file>`.
 
 Grouping by query or page returns the top 1,000 rows by clicks unless you pass
-`--row-limit` (up to 50,000) to `gsc`, `perf` or `discover` (`discover` limits page
-rows only). `gsc-top` and `gsc-compare` always request 50,000 rows, so sorting by
+`--row-limit` (up to 50,000) to `gsc`, `perf`, `discover` or `generative-ai` (the
+last two limit page rows only). `gsc-top` and `gsc-compare` always request 50,000 rows, so sorting by
 impressions does not omit zero-click queries. Its default rows-only output contains only the requested
 dimension and metric, with no MCP metadata wrapper. Use `--no-rows-only` to retain
 every upstream column. A `# warning` is printed to stderr when a response hits the

@@ -50,6 +50,8 @@
     "@mirage-cli/ics": "workspace:*",
     "@mirage-cli/localfalcon": "workspace:*",
     "@mirage-cli/localfalcon-cli": "workspace:*",
+    "@mirage-cli/localseo": "workspace:*",
+    "@mirage-cli/localseo-cli": "workspace:*",
     "@mirage-cli/looker": "workspace:*",
     "@mirage-cli/looker-cli": "workspace:*",
     "@mirage-cli/markup": "workspace:*",

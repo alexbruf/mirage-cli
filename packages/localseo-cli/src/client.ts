@@ -179,15 +179,10 @@ export class LocalSeoClient {
       .filter((part) => part?.type === "text" && typeof part.text === "string")
       .map((part) => part.text as string);
     if (result.isError) {
+      // Tool errors are text: "Error (grid_not_found): Grid not found".
       const text = texts.join("\n");
-      const body = parseJson(text);
-      const code = field(body, "code");
-      throw new LocalSeoApiError(
-        0,
-        String(field(body, "error") ?? text.replace(/^Error:\s*/, "")) || `${name} failed`,
-        "tool_error",
-        typeof code === "string" ? code : undefined,
-      );
+      const match = /^Error(?: \((\w+)\))?:\s*/.exec(text);
+      throw new LocalSeoApiError(0, text.slice(match?.[0].length ?? 0) || `${name} failed`, "tool_error", match?.[1]);
     }
     return pickPayload(texts) as T;
   }

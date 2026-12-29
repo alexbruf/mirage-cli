@@ -333,10 +333,10 @@ describe("errors", () => {
   });
 
   test("a tool error exits 1 with its message", async () => {
-    stub(() => Response.json({ jsonrpc: "2.0", id: 1, result: { isError: true, content: [{ type: "text", text: "Error: Grid not found" }] } }));
+    stub(() => Response.json({ jsonrpc: "2.0", id: 1, result: { isError: true, content: [{ type: "text", text: "Error (grid_not_found): Grid not found" }] } }));
     const r = await localseo(["grids", "estimate", "nope"]);
     expect(r.exitCode).toBe(1);
-    expect(JSON.parse(r.err)).toEqual({ error: "Grid not found", kind: "tool_error" });
+    expect(JSON.parse(r.err)).toEqual({ error: "Grid not found", kind: "tool_error", code: "grid_not_found" });
   });
 });
 

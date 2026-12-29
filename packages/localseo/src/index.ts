@@ -1,7 +1,7 @@
 /**
  * LocalSEO.to CLI wrapped as an importable Mirage command.
  *
- * Env: `LOCALSEO_API_KEY`. Fetch-only, so it runs in workerd.
+ * Env: `LOCALSEO_API_KEY`, or a key passed per workspace. Fetch-only, so it runs in workerd.
  *
  * ## Read/write boundary
  *
@@ -14,7 +14,7 @@
  * can delete.
  */
 import type { Command } from "commander";
-import { buildProgram as buildLocalseoProgram } from "@mirage-cli/localseo-cli";
+import { buildProgram as buildLocalseoProgram, type LocalSeoEnv } from "@mirage-cli/localseo-cli";
 import {
   toMirageCommandFn,
   type IOResultCtor,
@@ -24,13 +24,19 @@ import type { RegisteredCommand, Resource } from "@struktoai/mirage-core";
 
 let cachedProgram: Command | null = null;
 
-export function buildProgram(): Command {
+/**
+ * With `env`, a new program bound to that key: use one per workspace. Without
+ * it, one shared program that reads `process.env` on each call.
+ */
+export function buildProgram(env?: LocalSeoEnv): Command {
+  if (env) return buildLocalseoProgram(env);
   if (cachedProgram === null) cachedProgram = buildLocalseoProgram();
   return cachedProgram;
 }
 
 let cachedFn: MirageCommandFn | null = null;
 
+/** Uses the process-wide key. For several workspaces, use `localseoResource(env)`. */
 export const localseoCommand: MirageCommandFn = async (accessor, paths, texts, opts) => {
   if (cachedFn === null) cachedFn = toMirageCommandFn(buildProgram());
   return cachedFn(accessor, paths, texts, opts);
@@ -48,10 +54,11 @@ export const LOCALSEO_PROMPT =
 
 let cachedResource: Resource | null = null;
 
-export async function localseoResource(): Promise<Resource> {
-  if (cachedResource !== null) return cachedResource;
+/** Pass `env` to get a separate resource bound to that key. */
+export async function localseoResource(env?: LocalSeoEnv): Promise<Resource> {
+  if (!env && cachedResource !== null) return cachedResource;
   const mirage = await import("@struktoai/mirage-core");
-  const fn = toMirageCommandFn(buildProgram(), {
+  const fn = toMirageCommandFn(buildProgram(env), {
     IOResult: mirage.IOResult as unknown as IOResultCtor,
   });
   const commands: readonly RegisteredCommand[] = [
@@ -65,7 +72,7 @@ export async function localseoResource(): Promise<Resource> {
       fn: fn as unknown as Parameters<typeof mirage.command>[0]["fn"],
     }),
   ];
-  cachedResource = {
+  const resource: Resource = {
     kind: "localseo",
     isRemote: true,
     prompt: LOCALSEO_PROMPT,
@@ -75,5 +82,6 @@ export async function localseoResource(): Promise<Resource> {
       return commands;
     },
   };
-  return cachedResource;
+  if (!env) cachedResource = resource;
+  return resource;
 }

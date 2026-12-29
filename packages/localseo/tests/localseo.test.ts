@@ -31,4 +31,27 @@ describe("@mirage-cli/localseo", () => {
     expect(resource.prompt).toContain("--confirm");
     expect(resource.commands?.()).toHaveLength(1);
   });
+
+  test("programs and resources built with a key stay separate", async () => {
+    const original = globalThis.fetch;
+    const seen: Array<string | null> = [];
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      seen.push(new Request(input, init).headers.get("authorization"));
+      return Response.json({ jsonrpc: "2.0", id: 1, result: { content: [{ type: "text", text: "{}" }] } });
+    }) as typeof fetch;
+    try {
+      const a = buildProgram({ LOCALSEO_API_KEY: "key-a" });
+      const b = buildProgram({ LOCALSEO_API_KEY: "key-b" });
+      await Promise.all([runCommander(a, ["account"]), runCommander(b, ["account"])]);
+      expect(seen.sort()).toEqual(["Bearer key-a", "Bearer key-b"]);
+
+      const bound = await localseoResource({ LOCALSEO_API_KEY: "key-a" });
+      const shared = await localseoResource();
+      expect(bound).not.toBe(shared);
+      expect(await localseoResource({ LOCALSEO_API_KEY: "key-b" })).not.toBe(bound);
+      expect(await localseoResource()).toBe(shared);
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
 });

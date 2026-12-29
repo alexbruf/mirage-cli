@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { buildProgram, parseProjectRef } from "../src/cli.ts";
 import { VercelClient } from "../src/client.ts";
-import { aliases, defaultAggregation, kqlPath, kqlStatus, timeRange } from "../src/query.ts";
+import { aliases, checkDimensions, defaultAggregation, kqlPath, kqlStatus, timeRange } from "../src/query.ts";
 
 interface Call {
   method: string;
@@ -151,6 +151,13 @@ describe("scope", () => {
     await expect(run("ai", "bots", "-p", "site")).rejects.toThrow("one, two");
   });
 
+  test("--team and the project's team may be an id and a slug, but must match", async () => {
+    await run("ai", "bots", "-t", TEAM, ...P);
+    expect(sent().scope.ownerId).toBe(TEAM);
+    override = (c) => (c.url.pathname === "/v2/teams/other" ? { json: { id: "team_other", slug: "other" } } : undefined);
+    await expect(run("ai", "bots", "-t", "other", ...P)).rejects.toThrow("doesn't match");
+  });
+
   test("missing token", async () => {
     delete process.env.VERCEL_TOKEN;
     await expect(run("teams")).rejects.toThrow("Missing VERCEL_TOKEN");
@@ -215,6 +222,18 @@ describe("query", () => {
   test("refuses two formulas with one name", async () => {
     await expect(run("query", "vercel.ai_traffic.count", ...P, "--formula", "r=ai_traffic", "--formula", "r=ai_traffic * 2")).rejects.toThrow("defined twice");
     expect(calls).toEqual([]);
+  });
+
+  test("refuses a formula named like another column", async () => {
+    for (const name of ["ai_traffic", "project", "timestamp", "botName"]) {
+      await expect(run("query", "vercel.ai_traffic.count", ...P, "--group-by", "botName", "--formula", `${name}=1`)).rejects.toThrow("another column");
+    }
+  });
+
+  test("allows attributes only on custom metrics", () => {
+    const custom = metric("db.time", ["route"], { kind: "custom" }) as any;
+    expect(() => checkDimensions(custom, ["attributes/'plan'", "attributes.plan"])).not.toThrow();
+    expect(() => checkDimensions(METRICS[0] as any, ["attributes/'plan'"])).toThrow("can't be grouped");
   });
 
   test("unknown metric or aggregation", async () => {

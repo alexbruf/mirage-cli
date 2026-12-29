@@ -111,7 +111,7 @@ export function trafficMetrics(
 }
 
 /** Rejected by Vercel as aliases, or used by `toRows` for its own columns. */
-const RESERVED = ["timestamp", "__series_remainder", "project", "isRemainder", ...Object.getOwnPropertyNames(Object.prototype)];
+export const RESERVED: readonly string[] = ["timestamp", "__series_remainder", "project", "isRemainder", ...Object.getOwnPropertyNames(Object.prototype)];
 
 /**
  * Short, unique, valid aliases: `vercel.ai_traffic.crawler.count` → `crawler`.
@@ -143,7 +143,9 @@ export function defaultAggregation(m: MetricDescriptor): string {
 
 /** Vercel answers an unsupported groupBy with plain totals, so catch it here. */
 export function checkDimensions(m: MetricDescriptor, groupBy: string[]): void {
-  const bad = groupBy.filter((d) => !d.startsWith("attributes") && !m.dimensions.includes(d));
+  // Only custom metrics have attributes, and the schema may not list them all.
+  const isAttribute = (d: string) => m.kind === "custom" && /^attributes[./]/.test(d);
+  const bad = groupBy.filter((d) => !isAttribute(d) && !m.dimensions.includes(d));
   if (bad.length) {
     throw new Error(`${m.id} can't be grouped by ${bad.join(", ")}. It supports: ${m.dimensions.join(", ")}.`);
   }

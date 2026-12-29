@@ -28,6 +28,7 @@ import {
   kqlPath,
   kqlStatus,
   parseGranularity,
+  RESERVED,
   shape,
   timeRange,
   toRows,
@@ -108,10 +109,11 @@ async function resolveScope(client: VercelClient, o: Opts): Promise<MetricsQuery
   const raw: string | undefined = o.allProjects ? undefined : o.project || process.env.VERCEL_PROJECT;
   const ref = raw ? parseProjectRef(raw) : undefined;
   if (!ref && !o.allProjects) throw new Error("Pass --project (see `vercel-metrics projects`) or --all-projects.");
-  if (o.team && ref?.team && o.team !== ref.team) {
+  const ownerId = await resolveTeam(client, o.team || ref?.team || process.env.VERCEL_TEAM);
+  // One may be a slug and the other an id, so compare what they resolve to.
+  if (o.team && ref?.team && o.team !== ref.team && (await resolveTeam(client, ref.team)) !== ownerId) {
     throw new Error(`--team ${o.team} doesn't match the team in the project (${ref.team}).`);
   }
-  const ownerId = await resolveTeam(client, o.team || ref?.team || process.env.VERCEL_TEAM);
   if (!ref) return { ownerId };
   if (/^prj_[A-Za-z0-9]+$/.test(ref.project)) return { ownerId, projectIds: [ref.project] };
   try {
@@ -306,6 +308,8 @@ export function buildProgram(): Command {
 
       const unique = [...new Set(ids)];
       const names = aliases(unique, o.groupBy);
+      const clash = Object.keys(formulas ?? {}).find((f) => [...RESERVED, ...names, ...o.groupBy].includes(f));
+      if (clash) throw new Error(`--formula "${clash}" is already the name of another column. Pick a different name.`);
       const specs = await Promise.all(
         unique.map(async (id): Promise<MetricSpec> => {
           const found = await client.schema(scope.ownerId, { search: id, activeSince: activeSince(range.start) });
